@@ -1,0 +1,88 @@
+import unittest
+
+from gridlock.network import Network
+from gridlock.sim import DemandMatrix, Simulation
+
+
+class TestSimulation(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.net = Network(4, 4)
+        cls.sim = Simulation(cls.net, DemandMatrix({s: 1100.0 for s in "NSEW"}),
+                             seed=3, duration=900.0, track_min_gap=True)
+        cls.sim.run()
+
+    def test_vehicle_on_empty_link_reaches_v0_in_sim(self):
+        net = Network(2, 2, block=2000.0)
+        sim = Simulation(net, demand=None, duration=120.0)
+        lid = net.entry_links_by_side["W"][0]
+        veh = sim.spawn_vehicle(lid, exit_node=net.links[lid].to_node.nid)
+        for _ in range(200):
+            sim.step()
+        self.assertGreater(veh.speed, 0.97 * sim.params.v0)
+
+    def test_headway_exceeds_car_length(self):
+        # min bumper gap > 0  <=>  front-to-front headway > vehicle length
+        self.assertGreater(self.sim.min_bumper_gap, 0.0)
+        self.assertLess(self.sim.min_bumper_gap, float("inf"))
+
+    def test_no_lost_vehicles(self):
+        led = self.sim.ledger()
+        self.assertEqual(led["arrived"], led["spawned"] + led["queued"])
+        self.assertEqual(led["spawned"], led["active"] + led["completed"])
+        self.assertEqual(led["completed"], len(self.sim.trips))
+        self.assertGreater(led["completed"], 100)
+        ids = [v.vid for v in self.sim.vehicles] + [t.vid for t in self.sim.trips]
+        self.assertEqual(sorted(ids), list(range(led["spawned"])))
+
+    def test_vehicles_stay_on_their_links(self):
+        for v in self.sim.vehicles:
+            self.assertGreaterEqual(v.pos, 0.0)
+            self.assertLessEqual(v.pos, self.net.links[v.link].length + 1e-9)
+            self.assertEqual(v.route[v.route_idx], v.link)
+
+    def test_trip_times_not_faster_than_free_flow(self):
+        for tr in self.sim.trips:
+            self.assertGreater(tr.trip_time, 0.9 * tr.free_flow_time)
+
+    def test_link_stats_include_transferred_vehicles(self):
+        # vehicle-seconds summed over links equals vehicle-seconds of the
+        # active fleet sampled every tick (no vehicle dropped after a transfer)
+        net = Network(3, 3)
+        sim = Simulation(net, DemandMatrix({s: 900.0 for s in "NSEW"}),
+                         seed=5, duration=300.0)
+        fleet_seconds = 0.0
+        for _ in range(600):
+            sim.step()
+            fleet_seconds += len(sim.vehicles) * sim.dt
+        self.assertAlmostEqual(sum(sim.link_vehicle_seconds), fleet_seconds,
+                               places=6)
+        hops_done = sum(int(round(tr.route_length / net.block))
+                        for tr in sim.trips)
+        self.assertEqual(sum(sim.link_departures),
+                         hops_done + sum(v.route_idx for v in sim.vehicles))
+
+    def test_red_light_holds_vehicle(self):
+        net = Network(3, 3, ns_green=10, ns_yellow=3, ew_green=200, ew_yellow=3)
+        sim = Simulation(net, demand=None, duration=60.0)
+        lid = net.entry_links_by_side["N"][1]  # southbound, ns axis
+        exit_node = net.nodes[net.links[lid].to_node.nid + 3].nid
+        veh = sim.spawn_vehicle(lid, exit_node=exit_node)
+        for _ in range(120):  # NS is red from t=13 s until t=213 s
+            sim.step()
+        self.assertEqual(veh.link, lid)
+        self.assertLess(veh.speed, 0.1)
+        self.assertGreater(veh.pos, net.links[lid].length - 10.0)
+
+    def test_determinism(self):
+        def run(seed):
+            s = Simulation(Network(3, 3), DemandMatrix(), seed=seed,
+                           duration=240.0)
+            s.run()
+            return s.frames, [(t.vid, t.trip_time) for t in s.trips]
+        self.assertEqual(run(11), run(11))
+        self.assertNotEqual(run(11), run(12))
+
+
+if __name__ == "__main__":
+    unittest.main()

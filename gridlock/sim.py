@@ -1,0 +1,371 @@
+"""Fixed-tick traffic simulation over a signalized grid.
+
+Every tick (default 0.5 s) the simulation:
+
+1. moves due arrivals from the pre-drawn demand schedule into per-link
+   entry queues ("vertical queues" outside the network),
+2. builds per-link vehicle orderings (sorted by position) and spawns the
+   head of each entry queue whose stop-line area is clear,
+3. computes each vehicle's IDM acceleration against either its leader or
+   the downstream stop line (red signal, yellow when it can still stop,
+   or a full receiving link),
+4. integrates speed and position with a collision guard that never lets a
+   bumper gap close below a small positive margin,
+5. moves vehicles that reached their stop line across the intersection
+   (only when permitted and only when the receiving link has room), and
+   retires vehicles that complete the final link of their route,
+6. accumulates per-link stats from the post-transfer state and (at a
+   coarser interval) records replay frames for the HTML viewer.
+
+Arrivals are pre-drawn from a seeded exponential process per entry link,
+so the demand ledger is exact: every generated arrival is either spawned
+or still queued, and every spawned vehicle is either active or completed.
+No vehicle is ever created or destroyed outside that ledger.
+"""
+
+from collections import deque
+import random
+
+from .network import EW_YELLOW, NS_YELLOW
+from .vehicles import IDMParams, Vehicle, idm_acceleration
+
+SIDES = ("E", "N", "S", "W")
+
+# Phase code per node used by the compact replay format.
+PHASE_CODES = {"ns_green": "G", "ns_yellow": "Y", "ew_green": "g",
+               "ew_yellow": "y"}
+
+LANE_OFFSET = 3.0  # meters to the right of the street centerline
+
+
+class DemandMatrix:
+    """Entry-side vehicle rates (veh/hour) feeding the grid boundary."""
+
+    def __init__(self, rates=None):
+        rates = rates or {side: 600.0 for side in SIDES}
+        self.rates = dict(rates)
+        for side, rate in self.rates.items():
+            if side not in SIDES:
+                raise ValueError("unknown entry side %r" % (side,))
+            if rate < 0:
+                raise ValueError("rates must be nonnegative")
+
+    def total(self):
+        return sum(self.rates.values())
+
+    def sample_arrivals(self, network, rng, duration):
+        """Pre-draw all arrival (time, link) pairs, sorted by time.
+
+        Per entry link, headways are exponential with the side's rate split
+        evenly over that side's links.  The draw order is fixed (sides in
+        sorted order, links in network order), so the schedule is a pure
+        function of the RNG state.
+        """
+        arrivals = []
+        for side in sorted(self.rates):
+            rate = self.rates[side]
+            links = network.entry_links_by_side[side]
+            if rate <= 0 or not links:
+                continue
+            per_link_rate = (rate / 3600.0) / len(links)
+            for lid in links:
+                t = rng.expovariate(per_link_rate)
+                while t < duration:
+                    arrivals.append((t, lid))
+                    t += rng.expovariate(per_link_rate)
+        arrivals.sort(key=lambda item: (item[0], item[1]))
+        return arrivals
+
+
+class Trip:
+    """Completed trip record used by the analytics layer."""
+
+    __slots__ = ("vid", "trip_time", "free_flow_time", "route_length",
+                 "delay")
+
+    def __init__(self, vid, trip_time, free_flow_time, route_length):
+        self.vid = vid
+        self.trip_time = trip_time
+        self.free_flow_time = free_flow_time
+        self.route_length = route_length
+        self.delay = trip_time - free_flow_time
+
+
+class Simulation:
+    """One seeded, deterministic run over a :class:`Network`."""
+
+    def __init__(self, network, demand=None, seed=1, dt=0.5,
+                 duration=1800.0, record_interval=4.0, idm=None,
+                 track_min_gap=False):
+        self.network = network
+        self.demand = demand
+        self.dt = float(dt)
+        self.duration = float(duration)
+        self.record_interval = float(record_interval)
+        self.params = idm or IDMParams()
+        self.track_min_gap = bool(track_min_gap)
+        self.min_bumper_gap = float("inf")
+        self._entry_room = self.params.length + self.params.s0
+        self.rng = random.Random(seed)
+
+        n_links = len(network.links)
+        self.vehicles = []
+        self.frames = []
+        self.link_vehicle_seconds = [0.0] * n_links
+        self.link_departures = [0] * n_links
+        self.trips = []
+        self.spawned = 0
+        self.completed = 0
+        self.queued_peak = 0
+        self.active_peak = 0
+
+        self.arrivals = (demand.sample_arrivals(network, self.rng,
+                                               self.duration)
+                         if demand is not None else [])
+        self._next_arrival = 0
+        self.queues = {lid: deque() for lid in range(n_links)}
+
+        self.t = 0.0
+        self._next_record = 0.0
+        self._next_vid = 0
+
+    # ------------------------------------------------------------------
+    # spawning
+
+    def _spawn_vehicle(self, lid, exit_node=None, speed=0.0):
+        """Create a vehicle at the start of entry link ``lid``.
+
+        The route is the entry link itself followed by the shortest path
+        from its downstream node to a randomly drawn boundary exit.
+        """
+        link = self.network.links[lid]
+        if exit_node is None:
+            exit_node = self._draw_exit_node(link.from_node.nid)
+        route = [lid] + list(self.network.route_links(link.to_node.nid,
+                                                      exit_node))
+        veh = Vehicle(self._next_vid, route, lid, 0.0, float(speed), self.t)
+        self._next_vid += 1
+        self.vehicles.append(veh)
+        self.spawned += 1
+        return veh
+
+    def _draw_exit_node(self, exclude_node):
+        exits = self.network.exit_nodes
+        if len(exits) > 1 and exclude_node in exits:
+            exits = [n for n in exits if n != exclude_node]
+        return self.rng.choice(exits)
+
+    def spawn_vehicle(self, lid, exit_node=None, speed=0.0):
+        """Public hook (used by tests) to inject one vehicle at ``t``."""
+        return self._spawn_vehicle(lid, exit_node, speed)
+
+    # ------------------------------------------------------------------
+    # stepping
+
+    def _blocked_at_stop_line(self, veh, next_link, min_pos_next):
+        """True when ``veh`` may not cross its downstream stop line now.
+
+        Red always blocks.  Yellow blocks only a vehicle that can still
+        stop comfortably before the line (the classic dilemma-zone rule).
+        A green or committed vehicle is still held when the receiving link
+        has no room at its entrance.
+        """
+        if next_link is None:
+            return False  # end of route: the vehicle simply exits
+        link = self.network.links[veh.link]
+        signal = link.to_node.signal
+        if not signal.allows(self.t, link.axis):
+            phase = signal.phase(self.t)
+            yellow = NS_YELLOW if link.axis == "ns" else EW_YELLOW
+            if phase != yellow:
+                return True
+            gap = link.length - veh.pos
+            stopping = veh.speed * veh.speed / (2.0 * self.params.b_comfort)
+            if stopping < gap:
+                return True
+        return min_pos_next[next_link] < self._entry_room
+
+    def _build_orderings(self):
+        by_link = [[] for _ in self.network.links]
+        for veh in self.vehicles:
+            by_link[veh.link].append(veh)
+        for lst in by_link:
+            if len(lst) > 1:
+                lst.sort(key=lambda v: v.pos)
+        return by_link
+
+    def step(self):
+        dt = self.dt
+        params = self.params
+        links = self.network.links
+        t = self.t
+        length = params.length
+
+        # 1. arrivals ------------------------------------------------
+        while (self._next_arrival < len(self.arrivals)
+               and self.arrivals[self._next_arrival][0] <= t):
+            _, lid = self.arrivals[self._next_arrival]
+            self._next_arrival += 1
+            self.queues[lid].append(t)
+
+        # 2. orderings + spawning -------------------------------------
+        by_link = self._build_orderings()
+        for lid in sorted(self.queues):
+            queue = self.queues[lid]
+            if not queue:
+                continue
+            lst = by_link[lid]
+            rear = lst[0].pos if lst else float("inf")
+            if rear >= self._entry_room + 0.5:
+                queue.popleft()
+                veh = self._spawn_vehicle(lid)
+                lst.insert(0, veh)
+        queued = sum(len(q) for q in self.queues.values())
+        if queued > self.queued_peak:
+            self.queued_peak = queued
+        min_pos_next = [(lst[0].pos if lst else float("inf"))
+                        for lst in by_link]
+
+        # 3. accelerations --------------------------------------------
+        a_floor = -3.5 * params.b_comfort
+        for lid, lst in enumerate(by_link):
+            stop_line = links[lid].length
+            for idx, veh in enumerate(lst):
+                if idx + 1 < len(lst):
+                    leader = lst[idx + 1]
+                    gap = leader.pos - length - veh.pos
+                    a = idm_acceleration(params, veh.speed, gap, leader.speed)
+                elif self._blocked_at_stop_line(veh, veh.next_link,
+                                                min_pos_next):
+                    a = idm_acceleration(params, veh.speed,
+                                         stop_line - veh.pos, 0.0)
+                else:
+                    a = idm_acceleration(params, veh.speed, None, 0.0)
+                veh._a = a if a > a_floor else a_floor
+
+        # 4. integration + collision guard ----------------------------
+        for lid, lst in enumerate(by_link):
+            stop_line = links[lid].length
+            for idx, veh in enumerate(lst):
+                veh.speed = max(0.0, veh.speed + veh._a * dt)
+                new_pos = veh.pos + veh.speed * dt
+                if idx + 1 < len(lst):
+                    leader = lst[idx + 1]
+                    limit = leader.pos - length - 0.1
+                    if new_pos > limit:
+                        new_pos = max(veh.pos, limit)
+                        veh.speed = min(veh.speed, leader.speed)
+                if new_pos > stop_line and self._blocked_at_stop_line(
+                        veh, veh.next_link, min_pos_next):
+                    new_pos = min(max(veh.pos, stop_line - 0.25), stop_line)
+                    veh.speed = 0.0
+                move = new_pos - veh.pos
+                if move > 0.0:
+                    veh.distance += move
+                veh.pos = new_pos
+                veh._a = 0.0
+
+        # 5. transfers and completions --------------------------------
+        for lid in range(len(links)):
+            lst = by_link[lid]
+            link_len = links[lid].length
+            for veh in reversed(lst):  # front bumper first
+                if veh.pos < link_len - 1e-9:
+                    break
+                next_link = veh.next_link
+                if next_link is None:
+                    route_len = sum(links[l].length for l in veh.route)
+                    free_flow = route_len / params.v0
+                    self.trips.append(Trip(veh.vid, t + dt - veh.spawn_time,
+                                           free_flow, route_len))
+                    veh.route_idx = len(veh.route)  # marks finished
+                    self.link_departures[lid] += 1
+                    self.completed += 1
+                    continue
+                if self._blocked_at_stop_line(veh, next_link, min_pos_next):
+                    veh.pos = link_len - 0.25
+                    veh.speed = 0.0
+                    continue
+                overshoot = veh.pos - link_len
+                # Never land on top of the rearmost car of the next link.
+                room = min_pos_next[next_link] - length - 0.1
+                veh.pos = max(0.0, min(overshoot, room))
+                veh.link = next_link
+                veh.route_idx += 1
+                self.link_departures[lid] += 1
+                min_pos_next[next_link] = veh.pos
+        self.vehicles = [v for v in self.vehicles if not v.finished]
+        if len(self.vehicles) > self.active_peak:
+            self.active_peak = len(self.vehicles)
+
+        # 6. stats (from the post-transfer state) ----------------------
+        lvs = self.link_vehicle_seconds
+        for veh in self.vehicles:
+            lvs[veh.link] += dt
+        if self.track_min_gap:
+            gap = self._min_bumper_gap()
+            if gap < self.min_bumper_gap:
+                self.min_bumper_gap = gap
+
+        self.t = t + dt
+
+        if self.t >= self._next_record - 1e-9:
+            self._record_frame()
+            self._next_record += self.record_interval
+
+    def _min_bumper_gap(self):
+        """Smallest same-link bumper gap in the current state."""
+        by_link = {}
+        for veh in self.vehicles:
+            by_link.setdefault(veh.link, []).append(veh.pos)
+        worst = float("inf")
+        length = self.params.length
+        for positions in by_link.values():
+            positions.sort()
+            for a, b in zip(positions, positions[1:]):
+                gap = b - a - length
+                if gap < worst:
+                    worst = gap
+        return worst
+
+    # ------------------------------------------------------------------
+    # recording
+
+    def vehicle_xy(self, veh):
+        """World position of a vehicle, offset to the right-hand lane."""
+        link = self.network.links[veh.link]
+        node = link.from_node
+        x = node.x + link.ux * veh.pos - link.uy * LANE_OFFSET
+        y = node.y + link.uy * veh.pos + link.ux * LANE_OFFSET
+        return x, y
+
+    def _record_frame(self):
+        net = self.network
+        counts = [0] * len(net.links)
+        positions = []
+        for veh in self.vehicles:
+            counts[veh.link] += 1
+            x, y = self.vehicle_xy(veh)
+            positions.extend((int(round(x)), int(round(y)),
+                              int(round(veh.speed))))
+        phases = "".join(PHASE_CODES[n.signal.phase(self.t)]
+                         for n in net.nodes)
+        self.frames.append((round(self.t, 1), positions, counts, phases))
+
+    # ------------------------------------------------------------------
+    # running
+
+    def run(self, progress=None):
+        steps = int(round(self.duration / self.dt))
+        for k in range(steps):
+            self.step()
+            if progress is not None and k % 600 == 0:
+                progress(self)
+        return self
+
+    def ledger(self):
+        """Demand conservation ledger at the current time."""
+        queued = sum(len(q) for q in self.queues.values())
+        return {"arrived": self._next_arrival, "spawned": self.spawned,
+                "queued": queued, "active": len(self.vehicles),
+                "completed": self.completed}
