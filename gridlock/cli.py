@@ -1,0 +1,75 @@
+"""Command-line entry point: ``python3 -m gridlock --grid 5x5 --minutes 30``."""
+
+import argparse
+import sys
+import time
+
+from .metrics import format_summary, summarize
+from .network import Network
+from .sim import DemandMatrix, Simulation
+from .viewer import write_viewer
+
+
+def parse_grid(text):
+    try:
+        cols, rows = (int(p) for p in text.lower().split("x"))
+    except ValueError:
+        raise argparse.ArgumentTypeError("grid must look like 5x5")
+    if cols < 2 or rows < 2:
+        raise argparse.ArgumentTypeError("grid must be at least 2x2")
+    return cols, rows
+
+
+def build_parser():
+    p = argparse.ArgumentParser(
+        prog="python3 -m gridlock",
+        description="IDM traffic microsimulation on a signalized street grid.")
+    p.add_argument("--grid", type=parse_grid, default=(5, 5),
+                   help="intersections as COLSxROWS (default 5x5)")
+    p.add_argument("--minutes", type=float, default=30.0,
+                   help="simulated minutes (default 30)")
+    p.add_argument("--seed", type=int, default=1, help="RNG seed (default 1)")
+    p.add_argument("--demand", type=float, default=1200.0,
+                   help="vehicles/hour entering from EACH side (default 1200)")
+    p.add_argument("--block", type=float, default=120.0,
+                   help="block length in meters (default 120)")
+    p.add_argument("--green", type=float, default=25.0,
+                   help="green seconds per axis (default 25)")
+    p.add_argument("--yellow", type=float, default=4.0,
+                   help="yellow seconds per axis (default 4)")
+    p.add_argument("--offset", type=float, default=0.0,
+                   help="signal offset step per (i+j) for green waves, seconds")
+    p.add_argument("--dt", type=float, default=0.5, help="tick in seconds")
+    p.add_argument("--record", type=float, default=2.0,
+                   help="seconds between replay frames (default 2)")
+    p.add_argument("--out", default="viewer.html",
+                   help="replay HTML path (default viewer.html; '' to skip)")
+    return p
+
+
+def main(argv=None):
+    args = build_parser().parse_args(argv)
+    cols, rows = args.grid
+    net = Network(cols, rows, block=args.block, ns_green=args.green,
+                  ns_yellow=args.yellow, ew_green=args.green,
+                  ew_yellow=args.yellow, offset_step=args.offset)
+    demand = DemandMatrix({side: args.demand for side in "NSEW"})
+    sim = Simulation(net, demand, seed=args.seed, dt=args.dt,
+                     duration=args.minutes * 60.0,
+                     record_interval=args.record)
+    print("gridlock-sim: %dx%d grid, %d links, %.0f veh/h demand, seed %d"
+          % (cols, rows, len(net.links), demand.total(), args.seed))
+    started = time.time()
+    sim.run()
+    print("ran %d ticks in %.1f s wall time\n"
+          % (int(round(sim.duration / sim.dt)), time.time() - started))
+    print(format_summary(summarize(sim), net))
+    if args.out:
+        size = write_viewer(sim, args.out)
+        print("\nwrote %s (%.0f KB, %d frames)" % (args.out, size / 1024.0,
+                                                   len(sim.frames)))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

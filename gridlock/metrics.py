@@ -1,0 +1,97 @@
+"""Congestion analytics computed from a finished :class:`Simulation`.
+
+* throughput   -- completed trips per hour of simulated time
+* trip time    -- mean / median / 95th percentile door-to-door seconds
+* delay        -- trip time minus free-flow time (route length / v0)
+* per-link heat -- time-mean density (veh/km) and a 0..1 heat value
+                   relative to jam density, plus vehicles discharged
+"""
+
+
+def percentile(values, q):
+    """Linear-interpolated percentile (``q`` in [0, 100]) of a list."""
+    if not values:
+        return 0.0
+    data = sorted(values)
+    if len(data) == 1:
+        return float(data[0])
+    pos = (len(data) - 1) * (q / 100.0)
+    lo = int(pos)
+    hi = min(lo + 1, len(data) - 1)
+    frac = pos - lo
+    return data[lo] * (1.0 - frac) + data[hi] * frac
+
+
+def jam_density(params):
+    """Bumper-to-bumper standstill density in vehicles per km."""
+    return 1000.0 / (params.length + params.s0)
+
+
+def link_heat(sim):
+    """Per-link list of dicts: lid, density (veh/km), heat (0..1), departures."""
+    elapsed = max(sim.t, 1e-9)
+    jam = jam_density(sim.params)
+    out = []
+    for link in sim.network.links:
+        mean_vehicles = sim.link_vehicle_seconds[link.lid] / elapsed
+        density = mean_vehicles / (link.length / 1000.0)
+        out.append({
+            "lid": link.lid,
+            "density": density,
+            "heat": min(1.0, density / jam),
+            "departures": sim.link_departures[link.lid],
+        })
+    return out
+
+
+def summarize(sim):
+    """Headline metrics for a run as a plain dict (JSON-serializable)."""
+    trips = sim.trips
+    times = [tr.trip_time for tr in trips]
+    delays = [tr.delay for tr in trips]
+    hours = max(sim.t, 1e-9) / 3600.0
+    heat = link_heat(sim)
+    hottest = sorted(heat, key=lambda h: (-h["density"], h["lid"]))[:5]
+    ledger = sim.ledger()
+    return {
+        "sim_seconds": round(sim.t, 1),
+        "arrived": ledger["arrived"],
+        "spawned": ledger["spawned"],
+        "completed": ledger["completed"],
+        "active_end": ledger["active"],
+        "queued_end": ledger["queued"],
+        "active_peak": sim.active_peak,
+        "queued_peak": sim.queued_peak,
+        "throughput_vph": round(len(trips) / hours, 1),
+        "mean_trip_s": round(sum(times) / len(times), 1) if times else 0.0,
+        "median_trip_s": round(percentile(times, 50), 1),
+        "p95_trip_s": round(percentile(times, 95), 1),
+        "mean_delay_s": round(sum(delays) / len(delays), 1) if delays else 0.0,
+        "hottest_links": [{"lid": h["lid"], "density": round(h["density"], 1),
+                           "heat": round(h["heat"], 3)} for h in hottest],
+    }
+
+
+def format_summary(summary, network):
+    """Human-readable multi-line report for the CLI."""
+    lines = [
+        "simulated time   : %.0f s" % summary["sim_seconds"],
+        "vehicles         : %d arrived, %d spawned, %d completed, "
+        "%d still driving, %d waiting to enter"
+        % (summary["arrived"], summary["spawned"], summary["completed"],
+           summary["active_end"], summary["queued_end"]),
+        "peak in network  : %d vehicles (peak entry queue %d)"
+        % (summary["active_peak"], summary["queued_peak"]),
+        "throughput       : %.1f veh/h" % summary["throughput_vph"],
+        "trip time        : mean %.1f s, median %.1f s, p95 %.1f s"
+        % (summary["mean_trip_s"], summary["median_trip_s"],
+           summary["p95_trip_s"]),
+        "mean delay       : %.1f s per trip" % summary["mean_delay_s"],
+        "hottest links    :",
+    ]
+    for h in summary["hottest_links"]:
+        link = network.links[h["lid"]]
+        a, b = link.from_node, link.to_node
+        lines.append("  link %3d  (%d,%d)->(%d,%d)  %5.1f veh/km  heat %.2f"
+                     % (h["lid"], a.i, a.j, b.i, b.j, h["density"], h["heat"]))
+    return "\n".join(lines)
