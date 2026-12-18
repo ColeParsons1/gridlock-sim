@@ -1,0 +1,157 @@
+# gridlock-sim
+
+City traffic microsimulation: IDM car-following, signalized grid, congestion analytics — HTML replay.
+
+## Overview
+
+`gridlock-sim` drives individual cars through a rectangular grid of
+signalized intersections. Every car follows the **Intelligent Driver Model**
+(IDM), so queues, start-up waves and spill-back come from the car-following
+law rather than from scripted rules. Demand enters from the four sides of
+the city as seeded Poisson arrivals, each car gets an origin-destination
+route to a random boundary exit, and the run is summarised as throughput,
+trip time, delay and a per-link congestion heat map. A finished run is
+written to a single self-contained `viewer.html` that replays it on a
+canvas.
+
+Everything is pure Python 3.9 standard library and fully deterministic for
+a given seed.
+
+## Features implemented
+
+- **Street network** (`gridlock/network.py`)
+  - `COLS x ROWS` grid of intersections, every street two-way (one directed
+    link per travel direction), configurable block length
+  - fixed-time signal at every intersection cycling
+    N/S green -> N/S yellow -> E/W green -> E/W yellow, with a per-node
+    offset (`offset_step * (i + j)`) for green waves
+  - entry links on all four sides, boundary exits, deterministic BFS routing
+- **Vehicles** (`gridlock/vehicles.py`)
+  - IDM acceleration `a = a_max [1 - (v/v0)^4 - (s*/s)^2]` with desired
+    speed 13.9 m/s (50 km/h), 1.5 s headway, 2 m standstill gap, 5 m cars
+  - red lights and full downstream links act as stationary leaders, so cars
+    brake smoothly into stop-line queues
+- **Simulation** (`gridlock/sim.py`)
+  - fixed 0.5 s tick, seeded demand matrix (veh/h per side) pre-drawn as an
+    exact arrival schedule
+  - entry queues outside the network when the first block is full
+  - yellow dilemma-zone rule: a car that cannot stop comfortably proceeds
+  - collision guard (bumper gap never closes) and spill-back guard (no car
+    enters a link whose entrance is occupied)
+  - conservation ledger: `arrived = spawned + queued`,
+    `spawned = active + completed`
+  - per-link vehicle-seconds and departures computed from the
+    post-transfer state each tick
+- **Metrics** (`gridlock/metrics.py`): throughput, mean/median/p95 trip
+  time, mean delay vs. free flow, per-link density (veh/km) and heat
+  relative to jam density, hottest links
+- **Replay viewer** (`gridlock/viewer.py`): one HTML file with embedded
+  compact JSON (integer positions, per-link counts, a one-character signal
+  phase per node per frame); play/pause, step, 1x-16x speed, scrubber,
+  live or run-average heat overlay, signal heads, speed-coloured cars,
+  legend and run summary
+- **CLI** (`gridlock/cli.py`): `python3 -m gridlock --grid 5x5 --minutes 30`
+
+## Requirements
+
+- Python 3.9+ (tested on 3.9.6)
+- No third-party packages
+- Any modern browser for `viewer.html`
+
+## Running
+
+Run a 20-minute simulation on a 5x5 grid and write the replay:
+
+```
+$ python3 -m gridlock --grid 5x5 --minutes 20
+gridlock-sim: 5x5 grid, 80 links, 4800 veh/h demand, seed 1
+ran 2400 ticks in 2.2 s wall time
+
+simulated time   : 1200 s
+vehicles         : 1566 arrived, 1566 spawned, 1360 completed, 206 still driving, 0 waiting to enter
+peak in network  : 213 vehicles (peak entry queue 7)
+throughput       : 4080.0 veh/h
+trip time        : mean 117.0 s, median 104.5 s, p95 241.5 s
+mean delay       : 79.1 s per trip
+hottest links    :
+  link  20  (2,1)->(3,1)   71.4 veh/km  heat 0.50
+  link  16  (1,1)->(2,1)   59.4 veh/km  heat 0.42
+  link  28  (4,1)->(3,1)   58.9 veh/km  heat 0.41
+  link  12  (4,0)->(4,1)   55.5 veh/km  heat 0.39
+  link  61  (3,3)->(2,3)   44.0 veh/km  heat 0.31
+
+wrote viewer.html (992 KB, 601 frames)
+```
+
+Other options:
+
+```
+python3 -m gridlock --grid 5x5 --minutes 30            # the spec'd default run
+python3 -m gridlock --grid 8x6 --demand 1500 --seed 4  # bigger city, heavier demand
+python3 -m gridlock --offset 9 --out wave.html         # green-wave signal offsets
+python3 -m gridlock --green 35 --yellow 4 --record 1   # longer greens, finer replay
+python3 -m gridlock --help
+```
+
+`--demand` is vehicles per hour entering from **each** side (default 1200).
+Push it to 1500+ on a 5x5 grid and entry queues start to grow — the grid
+saturates.
+
+## Viewing the replay in a browser
+
+The repository ships a `viewer.html` from the 20-minute run above.
+
+```
+python3 -m http.server 8000
+```
+
+then open <http://localhost:8000/viewer.html>. (Opening the file directly
+also works; it has no external dependencies.)
+
+Legend: car colour = speed (red stopped, green free flow); street colour =
+link density (dark empty, amber, red near jam); the small bars around each
+intersection are the signal heads for the N/S and E/W approaches.
+
+## Tests
+
+```
+$ python3 -m unittest discover -s tests -v
+...
+Ran 18 tests in 2.4s
+
+OK
+```
+
+The suite covers: IDM free-road speed reached (both the formula and a car
+in the running simulation), the signal phase sequence/period/durations and
+offsets, BFS route validity, minimum headway always greater than a car
+length, the no-lost-vehicles ledger, per-link stats counting vehicles that
+just changed links, red lights holding cars, determinism for a seed, metric
+helpers, and the viewer payload (parseable JSON, < 5 MB).
+
+## Library use
+
+```python
+from gridlock.network import Network
+from gridlock.sim import DemandMatrix, Simulation
+from gridlock.metrics import summarize
+
+net = Network(cols=4, rows=4, block=120.0, offset_step=8.0)
+sim = Simulation(net, DemandMatrix({"N": 900, "S": 900, "E": 600, "W": 600}),
+                 seed=7, duration=900.0)
+sim.run()
+print(summarize(sim)["mean_delay_s"], sim.ledger())
+```
+
+## Roadmap
+
+- turning-movement-aware signals (protected left phases) and turn lanes
+- actuated / adaptive signal control (max-pressure, SCOOT-style)
+- multi-lane links with lane changing (MOBIL)
+- time-varying demand profiles (peak hour build-up and decay)
+- route choice that reacts to congestion (dynamic user equilibrium)
+- export of link time series to CSV
+
+## License
+
+MIT — see [LICENSE](LICENSE).
