@@ -366,6 +366,10 @@ speed 1x-16x, the scrubber, and the heat-overlay mode. Keyboard: space
 plays or pauses, left/right arrows step one frame (Shift for 10), `+`/`-`
 change speed, Home/End jump to the first or last frame.
 
+Hovering a street highlights it and shows, in the "Street under cursor"
+card, its link id and grid coordinates, its vehicles and density in the
+current frame, and its run-average density and heat.
+
 Legend: car colour = speed (red stopped, green free flow); street colour =
 link density (dark empty, amber, red near jam); the small bars around each
 intersection are the signal heads for the N/S and E/W approaches.

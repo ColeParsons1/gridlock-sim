@@ -34,6 +34,9 @@ def build_payload(sim):
         "frames": [[t, pos, counts, phases]
                    for (t, pos, counts, phases) in sim.frames],
         "avgHeat": [round(h["heat"], 3) for h in link_heat(sim)],
+        "avgDensity": [round(h["density"], 1) for h in link_heat(sim)],
+        "linkEnds": [[l.from_node.i, l.from_node.j, l.to_node.i, l.to_node.j]
+                     for l in net.links],
         "summary": summarize(sim),
     }
 
@@ -99,6 +102,10 @@ PAGE = r"""<!DOCTYPE html>
          &larr;/&rarr; step, Shift+&larr;/&rarr; jump 10 frames, +/&minus; speed, Home/End</p>
     </div>
     <div class="card">
+      <h2>Street under cursor</h2>
+      <p id="inspect" style="margin:0;color:var(--dim)">Hover a street to inspect it.</p>
+    </div>
+    <div class="card">
       <h2>Run summary</h2>
       <table id="summary"></table>
     </div>
@@ -120,7 +127,21 @@ const ctx = cv.getContext('2d');
 const pad = 20;
 const scale = Math.min((cv.width - 2*pad) / DATA.width, (cv.height - 2*pad) / DATA.height);
 const X = x => pad + x * scale, Y = y => pad + y * scale;
-let frame = 0, playing = true, acc = 0, last = performance.now();
+let frame = 0, playing = true, acc = 0, last = performance.now(), hover = -1;
+// nearest directed link (drawn 3 m to its right-hand side) to a canvas point
+function linkAt(px, py) {
+  let best = -1, bestD = 8;
+  DATA.links.forEach((L, i) => {
+    const [x1, y1, x2, y2] = L;
+    const len = Math.hypot(x2-x1, y2-y1), ux = (x2-x1)/len, uy = (y2-y1)/len;
+    const ax = X(x1 - uy*3), ay = Y(y1 + ux*3), bx = X(x2 - uy*3), by = Y(y2 + ux*3);
+    const dx = bx - ax, dy = by - ay;
+    const t = Math.max(0, Math.min(1, ((px-ax)*dx + (py-ay)*dy) / (dx*dx + dy*dy)));
+    const d = Math.hypot(px - (ax + t*dx), py - (ay + t*dy));
+    if (d < bestD) { bestD = d; best = i; }
+  });
+  return best;
+}
 const scrub = document.getElementById('scrub');
 scrub.max = DATA.frames.length - 1;
 
@@ -166,8 +187,8 @@ function draw() {
     let h = 0;
     if (mode === 'live') h = counts[i] / jamPerLink;
     else if (mode === 'avg') h = DATA.avgHeat[i];
-    ctx.strokeStyle = mode === 'off' ? '#2b3242' : heatColor(h);
-    ctx.lineWidth = Math.max(3, 5.5 * scale);
+    ctx.strokeStyle = i === hover ? '#5fb3ff' : (mode === 'off' ? '#2b3242' : heatColor(h));
+    ctx.lineWidth = Math.max(3, 5.5 * scale) * (i === hover ? 1.6 : 1);
     ctx.beginPath(); ctx.moveTo(X(x1+ox), Y(y1+oy)); ctx.lineTo(X(x2+ox), Y(y2+oy)); ctx.stroke();
   });
   // intersections + signal heads (N/S bars above/below, E/W bars left/right)
@@ -183,6 +204,13 @@ function draw() {
   for (let k = 0; k < pos.length; k += 3) {
     ctx.fillStyle = speedColor(pos[k+2]);
     ctx.beginPath(); ctx.arc(X(pos[k]), Y(pos[k+1]), rad, 0, 2*Math.PI); ctx.fill();
+  }
+  if (hover >= 0) {
+    const e = DATA.linkEnds[hover];
+    document.getElementById('inspect').innerHTML =
+      'link ' + hover + ' &middot; (' + e[0] + ',' + e[1] + ') &rarr; (' + e[2] + ',' + e[3] + ')<br>' +
+      counts[hover] + ' vehicles now (' + (counts[hover] / (DATA.linkLength / 1000)).toFixed(1) +
+      ' veh/km)<br>run average ' + DATA.avgDensity[hover] + ' veh/km, heat ' + DATA.avgHeat[hover];
   }
   document.getElementById('clock').textContent = t.toFixed(0);
   document.getElementById('vcount').textContent = pos.length / 3;
@@ -227,6 +255,15 @@ document.addEventListener('keydown', e => {
   else if (e.key === 'End') { pause(); frame = N - 1; }
   else return;
   e.preventDefault();
+});
+cv.addEventListener('mousemove', ev => {
+  const r = cv.getBoundingClientRect();
+  hover = linkAt((ev.clientX - r.left) * cv.width / r.width,
+                 (ev.clientY - r.top) * cv.height / r.height);
+  if (hover < 0) document.getElementById('inspect').textContent = 'Hover a street to inspect it.';
+});
+cv.addEventListener('mouseleave', () => {
+  hover = -1; document.getElementById('inspect').textContent = 'Hover a street to inspect it.';
 });
 requestAnimationFrame(tick);
 </script>

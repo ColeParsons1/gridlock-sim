@@ -46,6 +46,19 @@ class TestMetricsAndViewer(unittest.TestCase):
         for key in ("'ArrowLeft'", "'ArrowRight'", "'Home'", "'End'", "' '"):
             self.assertIn("e.key === " + key, html)
 
+    def test_payload_carries_link_inspector_data(self):
+        net = Network(3, 3)
+        sim = Simulation(net, DemandMatrix(), seed=2, duration=120.0)
+        sim.run()
+        html = render_html(sim)
+        data = json.loads(re.search(r"const DATA = (\{.*?\});\n", html, re.S).group(1))
+        self.assertEqual(len(data["linkEnds"]), len(net.links))
+        self.assertEqual(len(data["avgDensity"]), len(net.links))
+        link = net.links[5]
+        self.assertEqual(data["linkEnds"][5], [link.from_node.i, link.from_node.j,
+                                               link.to_node.i, link.to_node.j])
+        self.assertIn('id="inspect"', html)
+
     def test_link_csv_matches_frames(self):
         import csv
         from gridlock.metrics import write_link_csv
