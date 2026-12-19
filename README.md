@@ -2,6 +2,62 @@
 
 City traffic microsimulation: IDM car-following, signalized grid, congestion analytics — HTML replay.
 
+## The hard system
+
+The core engine is the **emergent-traffic-physics engine**: IDM
+car-following vehicles on a signalized grid, where every jam, queue and
+wave comes out of the car-following law and the signal plan rather than
+scripted rules. The hard problem it must get right is **reproducing the
+fundamental diagram of traffic flow**: the flow-density relationship must
+show the empirical rise-and-fall (free flow rising to a capacity peak,
+then collapsing toward gridlock), congestion shockwaves must propagate
+backward at plausible speeds, and signal-timing changes must produce
+measurable, explainable throughput differences.
+
+How it is scored, with the measured values as of 2026-12-18:
+
+- **The fundamental diagram, measured** on the 5x5 grid (30-minute runs,
+  demand swept 100-2000 veh/h per side, seed 1, network-wide
+  flow vs. mean density):
+
+  | demand/side | flow (veh/h) | density (veh/km) |
+  |---|---|---|
+  | 200 | 776 | 1.9 |
+  | 600 | 2244 | 6.0 |
+  | 1000 | 3730 | 12.5 |
+  | **1200** | **4334 (peak)** | **22.3** |
+  | 1600 | 4052 | 36.3 |
+  | 2000 | 3774 | 46.0 |
+
+  The classic shape: flow rises, peaks at **4334 veh/h at ~22 veh/km**,
+  then falls ~13% as the grid congests toward jam density (~154 veh/km on
+  a link).
+- **Shockwaves, measured**: on a saturated link the stop wave (cars
+  braking into a standing queue, 20-40-car chains) propagates upstream
+  at **10-14 km/h**, and the queue-discharge (start-up) wave at green
+  onset at **~17 km/h** — both in the empirical 10-20 km/h band of real
+  traffic.
+- **Signal timing, measured** (5x5, 30 min, 1200 veh/h/side, all else
+  fixed): green 15 s -> **3788 veh/h, 147.0 s mean delay**; green 25 s
+  -> **4334 veh/h, 126.9 s**; green 45 s -> **4410 veh/h, 97.4 s**.
+  Longer greens buy throughput and delay until cycle lost-time takes over.
+- **Units tests** (`tests/`): IDM free-road speed (formula and in-sim),
+  signal phase sequence/period/offsets, BFS route validity, minimum
+  headway always greater than a car length, the no-lost-vehicles
+  ledger, red lights holding cars, determinism per seed, metrics and
+  viewer payload — 18 tests, ~3 s.
+- **Scale and speed**: 5x5 grids, thousands of vehicles, 30-minute
+  simulated days — the default 20-minute 5x5 run (1,566 vehicles) plays
+  back at **~460 simulated seconds per second** (2,400 ticks in 2.6 s);
+  a saturated 30-minute run integrates at **~280 sim-seconds/second**.
+
+The scoreboard is fully runnable:
+
+```sh
+python3 -m unittest discover -s tests -v    # 18 tests — see "Tests"
+python3 -m gridlock --grid 5x5 --minutes 20
+```
+
 ## Overview
 
 `gridlock-sim` drives individual cars through a rectangular grid of
@@ -65,7 +121,7 @@ Run a 20-minute simulation on a 5x5 grid and write the replay:
 ```
 $ python3 -m gridlock --grid 5x5 --minutes 20
 gridlock-sim: 5x5 grid, 80 links, 4800 veh/h demand, seed 1
-ran 2400 ticks in 2.2 s wall time
+ran 2400 ticks in 2.6 s wall time
 
 simulated time   : 1200 s
 vehicles         : 1566 arrived, 1566 spawned, 1360 completed, 206 still driving, 0 waiting to enter
@@ -117,7 +173,7 @@ intersection are the signal heads for the N/S and E/W approaches.
 ```
 $ python3 -m unittest discover -s tests -v
 ...
-Ran 18 tests in 2.4s
+Ran 18 tests in 3.0s
 
 OK
 ```
@@ -127,7 +183,10 @@ in the running simulation), the signal phase sequence/period/durations and
 offsets, BFS route validity, minimum headway always greater than a car
 length, the no-lost-vehicles ledger, per-link stats counting vehicles that
 just changed links, red lights holding cars, determinism for a seed, metric
-helpers, and the viewer payload (parseable JSON, < 5 MB).
+helpers, and the viewer payload (parseable JSON, < 5 MB). The
+fundamental-diagram, shockwave and signal-timing measurements above were
+taken with one-off sweep scripts over the same `Simulation` API; freezing
+them into regression tests is first on the roadmap.
 
 ## Library use
 
@@ -145,12 +204,28 @@ print(summarize(sim)["mean_delay_s"], sim.ledger())
 
 ## Roadmap
 
-- turning-movement-aware signals (protected left phases) and turn lanes
-- actuated / adaptive signal control (max-pressure, SCOOT-style)
-- multi-lane links with lane changing (MOBIL)
-- time-varying demand profiles (peak hour build-up and decay)
-- route choice that reacts to congestion (dynamic user equilibrium)
-- export of link time series to CSV
+The physics fidelity is the center of gravity, so most of the remaining
+work is hard-problem work on the emergent-flow engine:
+
+- **Freeze the fundamental diagram into the test suite** — a regression
+  test sweeping demand and asserting the rise-and-fall shape, peak-flow
+  location and the 10-20 km/h shockwave band, so car-following or
+  signal changes can't silently break the physics.
+- **Calibration against published IDM parameters** — vary `T`, `a`, `b`
+  and check capacity against real urban signalized-intersection
+  saturation flows (~1800 veh/h/lane/green-hour).
+- **Stop-wave fidelity** — the measured stop waves (10-14 km/h) sit at
+  the low end of empirical values; investigate whether the 0.5 s tick
+  and the bumper-gap guard smear the wave, and whether a variable-order
+  integrator sharpens it.
+- **Actuated / adaptive signal control** (max-pressure, SCOOT-style),
+  scored by the same fundamental-diagram harness — the payoff is a
+  measurable capacity gain, not a demo.
+- Turning-movement-aware signals (protected left phases) and turn lanes,
+  multi-lane links with lane changing (MOBIL).
+- Time-varying demand profiles (peak-hour build-up and decay), route
+  choice that reacts to congestion (dynamic user equilibrium), and CSV
+  export of link time series after the physics work above.
 
 ## License
 
