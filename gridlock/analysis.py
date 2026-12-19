@@ -1,5 +1,10 @@
 """Traffic-flow analysis harnesses built on :class:`Simulation`.
 
+``shockwave_speeds`` measures the stop and start waves at a red light;
+the stop wave should match Lighthill-Whitham-Richards theory,
+``w = q / (k_jam - k)`` for arrival flow ``q`` at density ``k``, and the
+start wave the empirical 10-20 km/h band.
+
 ``fundamental_diagram`` sweeps boundary demand and measures the
 network-wide flow-density relationship: flow rises with density in free
 flow, peaks at capacity, then falls as the grid congests.  Flow is
@@ -61,4 +66,78 @@ def format_diagram(rows):
         lines.append("%11.0f  %12.0f  %16.1f  %13d%s"
                      % (r["demand"], r["flow"], r["density"], r["queued_end"],
                         "   <- peak" if r is top else ""))
+    return "\n".join(lines)
+
+
+def _slope(points):
+    """Least-squares slope dy/dx of ``[(x, y), ...]``."""
+    n = len(points)
+    mx = sum(p[0] for p in points) / n
+    my = sum(p[1] for p in points) / n
+    sxx = sum((p[0] - mx) ** 2 for p in points)
+    sxy = sum((p[0] - mx) * (p[1] - my) for p in points)
+    return sxy / sxx
+
+
+def shockwave_speeds(headway=2.5, cars=30, red=150.0, block=900.0, dt=0.5):
+    """Measure the stop wave and the start (queue-discharge) wave in km/h.
+
+    A platoon of ``cars`` arrives at free speed, one every ``headway``
+    seconds, at a signal that stays red for ``red`` seconds on a long
+    ``block``.  Each car's stopping time and place trace the stop wave
+    running upstream; after the green, each car's start time and place
+    trace the start wave.  The speeds are least-squares fits over the
+    queue, returned with the queue length in cars.
+    """
+    net = Network(3, 2, block=block, ns_green=red - 3.0, ns_yellow=3.0,
+                  ew_green=200.0, ew_yellow=3.0)
+    sim = Simulation(net, demand=None, dt=dt, duration=red + 240.0,
+                     record_interval=1e9)
+    lid = net.entry_links_by_side["W"][0]
+    # carry on through the signal to the next boundary node eastward
+    exit_node = net.links[lid].to_node.nid + 1
+    stops, starts = {}, {}
+    resting = set()
+    vehicles = []
+    next_spawn = 0.0
+    while sim.t < sim.duration:
+        if len(vehicles) < cars and sim.t >= next_spawn - 1e-9:
+            vehicles.append(sim.spawn_vehicle(lid, exit_node=exit_node,
+                                              speed=sim.params.v0))
+            next_spawn += headway
+        sim.step()
+        for v in vehicles:
+            if sim.t <= red:
+                # the last time a car comes to rest before the green is
+                # when it joins the standing queue (earlier stops can come
+                # from stop-and-go upstream of it)
+                if v.speed < 0.5 and v.vid not in resting:
+                    resting.add(v.vid)
+                    stops[v.vid] = (sim.t, v.pos)
+                elif v.speed >= 0.5:
+                    resting.discard(v.vid)
+            elif v.vid in resting and v.vid not in starts and v.speed > 1.0:
+                starts[v.vid] = (sim.t, v.pos)
+    queued = sorted(vid for vid in resting if vid in starts)
+    if len(queued) < 3:
+        raise ValueError("queue too short to measure a wave")
+    stop_speed = -_slope([stops[v] for v in queued]) * 3.6
+    start_speed = -_slope([starts[v] for v in queued]) * 3.6
+    q = 3600.0 / headway                       # arrival flow, veh/h
+    k = q / (sim.params.v0 * 3.6)              # arrival density, veh/km
+    k_jam = 1000.0 / (sim.params.length + sim.params.s0)
+    return {"stop_wave_kmh": stop_speed, "start_wave_kmh": start_speed,
+            "lwr_stop_wave_kmh": q / (k_jam - k), "queue_cars": len(queued)}
+
+
+def format_waves(rows):
+    lines = ["headway (s)  arrival flow (veh/h)  stop wave (km/h)  "
+             "LWR theory (km/h)  start wave (km/h)  queue",
+             "-----------  --------------------  ----------------  "
+             "-----------------  -----------------  -----"]
+    for headway, r in rows:
+        lines.append("%11.1f  %20.0f  %16.1f  %17.1f  %17.1f  %5d"
+                     % (headway, 3600.0 / headway, r["stop_wave_kmh"],
+                        r["lwr_stop_wave_kmh"], r["start_wave_kmh"],
+                        r["queue_cars"]))
     return "\n".join(lines)

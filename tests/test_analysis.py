@@ -3,7 +3,8 @@ import unittest
 from contextlib import redirect_stdout
 
 from gridlock import cli
-from gridlock.analysis import format_diagram, fundamental_diagram, peak
+from gridlock.analysis import (format_diagram, fundamental_diagram, peak,
+                               shockwave_speeds)
 
 
 class TestFundamentalDiagram(unittest.TestCase):
@@ -44,6 +45,33 @@ class TestFundamentalDiagram(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("fundamental diagram", out.getvalue())
         self.assertIn("<- peak", out.getvalue())
+
+
+class TestShockwaves(unittest.TestCase):
+    def test_stop_wave_matches_lwr_theory(self):
+        for headway in (3.0, 4.0, 6.0):
+            r = shockwave_speeds(headway=headway)
+            self.assertGreaterEqual(r["queue_cars"], 10)
+            self.assertAlmostEqual(r["stop_wave_kmh"] / r["lwr_stop_wave_kmh"],
+                                   1.0, delta=0.1, msg=(headway, r))
+
+    def test_start_wave_in_empirical_band(self):
+        r = shockwave_speeds(headway=2.5)
+        self.assertTrue(10.0 <= r["start_wave_kmh"] <= 20.0, r)
+        self.assertTrue(10.0 <= r["stop_wave_kmh"] <= 14.0, r)
+
+    def test_denser_arrivals_make_faster_stop_waves(self):
+        speeds = [shockwave_speeds(headway=h)["stop_wave_kmh"]
+                  for h in (6.0, 4.0, 3.0)]
+        self.assertEqual(speeds, sorted(speeds))
+
+    def test_cli_waves(self):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = cli.main(["--waves"])
+        self.assertEqual(code, 0)
+        self.assertIn("LWR theory", out.getvalue())
+        self.assertEqual(len(out.getvalue().strip().splitlines()), 8)
 
 
 if __name__ == "__main__":

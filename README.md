@@ -57,7 +57,22 @@ How it is scored, with the measured values as of 2026-12-18:
   braking into a standing queue, 20-40-car chains) propagates upstream
   at **10-14 km/h**, and the queue-discharge (start-up) wave at green
   onset at **~17 km/h** — both in the empirical 10-20 km/h band of real
-  traffic.
+  traffic. `--waves` measures both on a clean platoon-at-a-red-light
+  setup and compares the stop wave with Lighthill-Whitham-Richards theory,
+  `w = q / (k_jam - k)`; `tests/test_analysis.py` holds it within 10% of
+  theory and the start wave inside 10-20 km/h:
+
+  ```
+  $ python3 -m gridlock --waves
+  gridlock-sim shockwaves: 30-car platoon at a 150 s red light, 900 m block
+
+  headway (s)  arrival flow (veh/h)  stop wave (km/h)  LWR theory (km/h)  start wave (km/h)  queue
+  -----------  --------------------  ----------------  -----------------  -----------------  -----
+          2.5                  1440              10.5               12.6               16.2     30
+          3.0                  1200               9.6               10.1               16.2     29
+          4.0                   900               7.2                7.2               16.1     22
+          6.0                   600               4.6                4.6               16.1     15
+  ```
 - **Signal timing, measured** (5x5, 30 min, 1200 veh/h/side, all else
   fixed): green 15 s -> **3788 veh/h, 147.0 s mean delay**; green 25 s
   -> **4334 veh/h, 126.9 s**; green 45 s -> **4410 veh/h, 97.4 s**.
@@ -268,9 +283,6 @@ print(summarize(sim)["mean_delay_s"], sim.ledger())
 The physics fidelity is the center of gravity, so most of the remaining
 work is hard-problem work on the emergent-flow engine:
 
-- **Freeze the shockwave band into the test suite** — the fundamental
-  diagram's rise-and-fall shape is now a regression test; the 10-20 km/h
-  stop and start wave speeds still come from one-off scripts.
 - **Calibration against published IDM parameters** — vary `T`, `a`, `b`
   and check capacity against real urban signalized-intersection
   saturation flows (~1800 veh/h/lane/green-hour).

@@ -4,7 +4,8 @@ import argparse
 import sys
 import time
 
-from .analysis import format_diagram, fundamental_diagram
+from .analysis import (format_diagram, format_waves, fundamental_diagram,
+                       shockwave_speeds)
 from .metrics import format_summary, summarize
 from .network import MIN_BLOCK, Network
 from .sim import DemandMatrix, Simulation
@@ -49,6 +50,9 @@ def build_parser():
     p.add_argument("--sweep", metavar="D1,D2,...",
                    help="instead of one run, sweep these per-side demands and "
                         "print the fundamental diagram (flow vs density)")
+    p.add_argument("--waves", action="store_true",
+                   help="measure stop and start shockwave speeds at a red "
+                        "light for several arrival headways, then exit")
     p.add_argument("--out", default="viewer.html",
                    help="replay HTML path (default viewer.html; '' to skip)")
     return p
@@ -104,6 +108,13 @@ def main(argv=None):
     cols, rows = args.grid
     if args.sweep is not None:
         return run_sweep(args)
+    if args.waves:
+        rows_out = [(h, shockwave_speeds(headway=h, dt=args.dt))
+                    for h in (2.5, 3.0, 4.0, 6.0)]
+        print("gridlock-sim shockwaves: 30-car platoon at a 150 s red light, "
+              "900 m block\n")
+        print(format_waves(rows_out))
+        return 0
     net = Network(cols, rows, block=args.block, ns_green=args.green,
                   ns_yellow=args.yellow, ew_green=args.green,
                   ew_yellow=args.yellow, offset_step=args.offset)
