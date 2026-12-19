@@ -69,6 +69,14 @@ def build_parser():
                    help="north/south green, overriding --green")
     p.add_argument("--green-ew", type=float, metavar="SECONDS",
                    help="east/west green, overriding --green")
+    p.add_argument("--control", choices=("fixed", "maxpressure"),
+                   default="fixed",
+                   help="fixed-time signals (default) or actuated max-pressure "
+                        "control, which picks the green axis from live queues")
+    p.add_argument("--min-green", type=float, default=20.0,
+                   help="max-pressure: shortest green in seconds (default 20)")
+    p.add_argument("--max-green", type=float, default=60.0,
+                   help="max-pressure: longest green in seconds (default 60)")
     p.add_argument("--yellow", type=float, default=4.0,
                    help="yellow seconds per axis (default 4)")
     p.add_argument("--offset", type=float, default=0.0,
@@ -109,7 +117,8 @@ def run_sweep(args):
         args.sweep, cols=cols, rows=rows, minutes=args.minutes, seed=args.seed,
         net_kw=dict(block=args.block, ns_green=ns, ns_yellow=args.yellow,
                     ew_green=ew, ew_yellow=args.yellow,
-                    offset_step=args.offset),
+                    offset_step=args.offset, control=args.control,
+                    min_green=args.min_green, max_green=args.max_green),
         dt=args.dt, route_choice=args.routes)
     print(format_diagram(rows_out))
     print("\n%d runs in %.1f s wall time" % (len(rows_out), time.time() - started))
@@ -132,6 +141,8 @@ def validate(parser, args):
         (args.record >= args.dt,
          "--record must be at least one tick (--dt %g s)" % args.dt),
         (args.offset >= 0, "--offset must be zero or more seconds"),
+        (0 < args.min_green <= args.max_green,
+         "--min-green must be positive and no more than --max-green"),
     ]
     for ok, message in checks:
         if not ok:
@@ -165,7 +176,9 @@ def main(argv=None):
     ns, ew = greens(args)
     net = Network(cols, rows, block=args.block, ns_green=ns,
                   ns_yellow=args.yellow, ew_green=ew,
-                  ew_yellow=args.yellow, offset_step=args.offset)
+                  ew_yellow=args.yellow, offset_step=args.offset,
+                  control=args.control, min_green=args.min_green,
+                  max_green=args.max_green)
     demand = DemandMatrix(args.sides if args.sides is not None
                           else {side: args.demand for side in "NSEW"},
                           profile=args.profile)
@@ -174,7 +187,10 @@ def main(argv=None):
                      record_interval=args.record, route_choice=args.routes)
     print("gridlock-sim: %dx%d grid, %d links, %.0f veh/h demand, seed %d"
           % (cols, rows, len(net.links), demand.total(), args.seed))
-    if ns != ew:
+    if args.control == "maxpressure":
+        print("signal control   : max pressure (green %g-%g s, yellow %g s)"
+              % (args.min_green, args.max_green, args.yellow))
+    elif ns != ew:
         print("signal plan      : N/S green %g s, E/W green %g s, yellow %g s, "
               "cycle %g s" % (ns, ew, args.yellow, ns + ew + 2 * args.yellow))
     if args.sides is not None:

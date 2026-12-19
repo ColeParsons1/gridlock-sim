@@ -34,6 +34,7 @@ class TestCliValidation(unittest.TestCase):
         self.assert_usage_error(["--sides", "N=1,N=2"], "given twice")
         self.assert_usage_error(["--sides", "N=fast"], "not a number")
         self.assert_usage_error(["--green-ns", "0"], "--green-ns and --green-ew")
+        self.assert_usage_error(["--min-green", "70"], "--min-green must be")
         self.assert_usage_error(["--sweep", "-1"], "demands >= 0")
 
     def test_short_run_prints_summary(self):

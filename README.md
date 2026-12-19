@@ -290,6 +290,27 @@ hottest links    :
 ...
 ```
 
+### Actuated signals
+
+`--control maxpressure` replaces the fixed-time plans with max-pressure
+control (Varaiya 2013): each intersection gives green to the axis whose
+slowed cars waiting to cross most outnumber the cars on its exit streets,
+holding a green for `--min-green` (20 s) to `--max-green` (60 s) seconds,
+with a yellow on every switch. Measured against the default fixed plan
+it does **not** win yet:
+
+| run | control | throughput (veh/h) | mean delay (s) |
+|---|---|---|---|
+| `--minutes 30` | fixed | 4484 | 83.6 |
+| `--minutes 30` | maxpressure | 4450 | 92.7 |
+| `--sides N=1800,S=1800,E=400,W=400 --minutes 20` | fixed | 3747 | 73.1 |
+| `--sides N=1800,S=1800,E=400,W=400 --minutes 20` | maxpressure | 3732 | 77.5 |
+
+With a 10 s minimum green it switches so often that yellow time and
+start-up losses drop throughput to 2118 veh/h on the 30-minute run. The
+fixed plans all start in step, which is already a decent coordination
+pattern on a uniform grid; beating it is on the roadmap.
+
 ### Link time series as CSV
 
 `--csv PATH` writes, for every recorded frame and every directed link,
@@ -370,9 +391,11 @@ work is hard-problem work on the emergent-flow engine:
   the low end of empirical values; investigate whether the 0.5 s tick
   and the bumper-gap guard smear the wave, and whether a variable-order
   integrator sharpens it.
-- **Actuated / adaptive signal control** (max-pressure, SCOOT-style),
-  scored by the same fundamental-diagram harness — the payoff is a
-  measurable capacity gain, not a demo.
+- **Make actuated control pay off** — max-pressure control exists
+  (`--control maxpressure`) but trails the synchronized fixed plan by
+  4-9 s of delay; try queue-length weighting, coordination between
+  neighbours and SCOOT-style offset adaptation, scored by the same
+  fundamental-diagram harness.
 - Turning-movement-aware signals (protected left phases) and turn lanes,
   multi-lane links with lane changing (MOBIL).
 - Route choice that reacts to congestion (dynamic user equilibrium),

@@ -72,6 +72,51 @@ class SignalPlan:
         return self.phase(t) == (NS_GREEN if axis == "ns" else EW_GREEN)
 
 
+class MaxPressureSignal:
+    """Actuated controller choosing the green axis by max pressure.
+
+    Max-pressure control (Varaiya 2013) gives green to the approach whose
+    queued vehicles most outnumber the vehicles already on its exit
+    streets.  The simulation calls ``update`` every tick with each axis's
+    pressure; a green is held for at least ``min_green`` seconds and at
+    most ``max_green``, and every switch passes through ``yellow``.  The
+    ``phase``/``allows`` interface matches :class:`SignalPlan`, so the rest
+    of the simulator does not care which controller a node runs.
+    """
+
+    def __init__(self, min_green=20.0, max_green=60.0, yellow=4.0):
+        if not 0 < min_green <= max_green or yellow <= 0:
+            raise ValueError("need 0 < min_green <= max_green and yellow > 0")
+        self.min_green = float(min_green)
+        self.max_green = float(max_green)
+        self.yellow = float(yellow)
+        self.current = NS_GREEN
+        self.since = 0.0
+        self.switches = 0
+
+    def phase(self, t):
+        return self.current
+
+    def allows(self, t, axis):
+        if axis not in ("ns", "ew"):
+            raise ValueError("axis must be 'ns' or 'ew'")
+        return self.current == (NS_GREEN if axis == "ns" else EW_GREEN)
+
+    def update(self, t, ns_pressure, ew_pressure):
+        held = t - self.since
+        if self.current in (NS_YELLOW, EW_YELLOW):
+            if held >= self.yellow:
+                self.current = EW_GREEN if self.current == NS_YELLOW else NS_GREEN
+                self.since = t
+            return
+        mine, other = ((ns_pressure, ew_pressure) if self.current == NS_GREEN
+                       else (ew_pressure, ns_pressure))
+        if held >= self.max_green or (held >= self.min_green and other > mine):
+            self.current = NS_YELLOW if self.current == NS_GREEN else EW_YELLOW
+            self.since = t
+            self.switches += 1
+
+
 class Node:
     """One intersection (or grid corner) of the street network."""
 
@@ -110,7 +155,8 @@ class Network:
 
     def __init__(self, cols=5, rows=5, block=120.0, margin=60.0,
                  ns_green=25.0, ns_yellow=5.0, ew_green=25.0, ew_yellow=5.0,
-                 offset_step=0.0):
+                 offset_step=0.0, control="fixed", min_green=20.0,
+                 max_green=60.0):
         if cols < 2 or rows < 2:
             raise ValueError("grid needs at least 2x2 intersections")
         if block < MIN_BLOCK:
@@ -153,9 +199,20 @@ class Network:
                           ew_green=ew_green, ew_yellow=ew_yellow)
         self.offset_step = float(offset_step)
         cycle_length = sum(self.cycle.values())
+        if control not in ("fixed", "maxpressure"):
+            raise ValueError("control must be 'fixed' or 'maxpressure'")
+        self.control = control
         for node in self.nodes:
-            node.signal = SignalPlan(offset=((node.i + node.j) * self.offset_step)
-                                     % cycle_length, **self.cycle)
+            if control == "maxpressure":
+                node.signal = MaxPressureSignal(min_green, max_green,
+                                                yellow=max(ns_yellow, ew_yellow))
+            else:
+                node.signal = SignalPlan(offset=((node.i + node.j)
+                                                 * self.offset_step)
+                                         % cycle_length, **self.cycle)
+        self.links_in = [[] for _ in self.nodes]
+        for link in self.links:
+            self.links_in[link.to_node.nid].append(link.lid)
 
         self.exit_nodes = [n.nid for n in self.nodes if n.boundary]
         self._route_cache = {}

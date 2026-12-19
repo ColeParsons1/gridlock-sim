@@ -259,6 +259,23 @@ class Simulation:
             return True
         return min_pos_next[next_link] < self.params.length + 0.1
 
+    def _update_actuated_signals(self, by_link):
+        """Feed each max-pressure signal its per-axis pressure: vehicles
+        queued on the axis's approaches minus vehicles on its exits."""
+        net = self.network
+        links = net.links
+        for node in net.nodes:
+            p = {"ns": 0.0, "ew": 0.0}
+            for lid in net.links_in[node.nid]:
+                # only cars that must cross this intersection, and are
+                # slowed or stopped by it, are waiting for green
+                p[links[lid].axis] += sum(
+                    1 for v in by_link[lid]
+                    if v.next_link is not None and v.speed < 3.0)
+            for lid in node.links_out:
+                p[links[lid].axis] -= len(by_link[lid]) * 0.5
+            node.signal.update(self.t, p["ns"], p["ew"])
+
     def _build_orderings(self):
         by_link = [[] for _ in self.network.links]
         for veh in self.vehicles:
@@ -300,6 +317,9 @@ class Simulation:
             self.queued_peak = queued
         min_pos_next = [(lst[0].pos if lst else float("inf"))
                         for lst in by_link]
+
+        if self.network.control == "maxpressure":
+            self._update_actuated_signals(by_link)
 
         # 3. accelerations --------------------------------------------
         a_floor = -3.5 * params.b_comfort
