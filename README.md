@@ -311,6 +311,27 @@ start-up losses drop throughput to 2118 veh/h on the 30-minute run. The
 fixed plans all start in step, which is already a decent coordination
 pattern on a uniform grid; beating it is on the roadmap.
 
+### Machine-readable report
+
+`--json PATH` writes the run's settings, every summary metric and the
+5-minute windows, for comparing runs from a script:
+
+```
+$ python3 -m gridlock --minutes 10 --json run.json --out ''
+...
+wrote run.json
+
+$ head -8 run.json
+{
+  "settings": {
+    "grid": [
+      5,
+      5
+    ],
+    "minutes": 10.0,
+    "seed": 1,
+```
+
 ### Link time series as CSV
 
 `--csv PATH` writes, for every recorded frame and every directed link,

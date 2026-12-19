@@ -78,6 +78,25 @@ class TestCliValidation(unittest.TestCase):
             self.assertTrue(os.path.exists(path))
         self.assertIn("(168 rows: 7 frames x 24 links)", out.getvalue())
 
+    def test_json_report(self):
+        import json
+        import os
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "run.json")
+            with redirect_stdout(io.StringIO()):
+                cli.main(["--grid", "3x3", "--minutes", "6", "--sides",
+                          "N=900,E=300", "--json", path, "--out", ""])
+            with open(path) as fh:
+                report = json.load(fh)
+        self.assertEqual(report["settings"]["grid"], [3, 3])
+        self.assertEqual(report["settings"]["demand_vph"], {"N": 900.0, "E": 300.0})
+        summ = report["summary"]
+        self.assertEqual(summ["sim_seconds"], 360.0)
+        self.assertEqual(len(report["windows"]), 2)
+        self.assertEqual(sum(w["completed"] for w in report["windows"]),
+                         summ["completed"])
+
     def test_library_rejects_bad_values(self):
         self.assertRaises(ValueError, Network, 3, 3, block=10.0)
         self.assertRaises(ValueError, Simulation, Network(3, 3), dt=0.0)

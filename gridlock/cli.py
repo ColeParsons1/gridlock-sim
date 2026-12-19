@@ -1,6 +1,7 @@
 """Command-line entry point: ``python3 -m gridlock --grid 5x5 --minutes 30``."""
 
 import argparse
+import json
 import sys
 import time
 
@@ -93,6 +94,9 @@ def build_parser():
     p.add_argument("--waves", action="store_true",
                    help="measure stop and start shockwave speeds at a red "
                         "light for several arrival headways, then exit")
+    p.add_argument("--json", metavar="PATH",
+                   help="also write the run's settings, summary metrics and "
+                        "5-minute windows as JSON")
     p.add_argument("--csv", metavar="PATH",
                    help="also write per-link vehicles, density and mean speed "
                         "for every recorded frame as CSV")
@@ -204,6 +208,22 @@ def main(argv=None):
     if args.profile != "flat":
         print("\nby 5-minute window (%s demand profile):" % args.profile)
         print(format_windows(windows(sim)))
+    if args.json:
+        report = {
+            "settings": {
+                "grid": [cols, rows], "minutes": args.minutes,
+                "seed": args.seed, "block_m": args.block,
+                "demand_vph": demand.rates, "profile": args.profile,
+                "routes": args.routes, "control": args.control,
+                "green_ns_s": ns, "green_ew_s": ew, "yellow_s": args.yellow,
+                "offset_step_s": args.offset, "dt_s": args.dt,
+            },
+            "summary": summarize(sim),
+            "windows": windows(sim),
+        }
+        with open(args.json, "w") as fh:
+            json.dump(report, fh, indent=2)
+        print("\nwrote %s" % args.json)
     if args.csv:
         n = write_link_csv(sim, args.csv)
         print("\nwrote %s (%d rows: %d frames x %d links)"
