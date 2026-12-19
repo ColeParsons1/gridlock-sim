@@ -74,6 +74,31 @@ class TestSimulation(unittest.TestCase):
         self.assertLess(veh.speed, 0.1)
         self.assertGreater(veh.pos, net.links[lid].length - 10.0)
 
+    def test_entry_wait_is_measured_from_arrival(self):
+        net = Network(2, 2)
+        sim = Simulation(net, demand=None, duration=60.0)
+        lid = net.entry_links_by_side["W"][0]
+        sim.queues[lid].extend([0.0, 0.0, 0.0])  # three cars arrive at t=0
+        for _ in range(40):
+            sim.step()
+        waits = sorted(v.entry_wait for v in sim.vehicles) + \
+            sorted(tr.entry_wait for tr in sim.trips)
+        self.assertEqual(len(waits), 3)
+        self.assertEqual(min(waits), 0.0)          # first one enters at once
+        self.assertGreater(max(waits), 3.0)        # later ones wait for room
+
+    def test_saturated_grid_reports_growing_entry_wait(self):
+        from gridlock.metrics import summarize
+        sim = Simulation(Network(3, 3), DemandMatrix({s: 2500.0 for s in "NSEW"}),
+                         seed=1, duration=300.0)
+        sim.run()
+        summ = summarize(sim)
+        self.assertGreater(summ["queued_end"], 100)
+        self.assertGreater(summ["mean_entry_wait_s"], 30.0)
+        self.assertGreater(summ["max_entry_wait_s"], 200.0)
+        light = summarize(self.sim)
+        self.assertLess(light["mean_entry_wait_s"], summ["mean_entry_wait_s"])
+
     def test_determinism(self):
         def run(seed):
             s = Simulation(Network(3, 3), DemandMatrix(), seed=seed,

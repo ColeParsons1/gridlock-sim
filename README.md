@@ -99,7 +99,9 @@ a given seed.
   - per-link vehicle-seconds and departures computed from the
     post-transfer state each tick
 - **Metrics** (`gridlock/metrics.py`): throughput, mean/median/p95 trip
-  time, mean delay vs. free flow, per-link density (veh/km) and heat
+  time, mean delay vs. free flow, mean/max entry wait (time an arrival
+  spent queued at the boundary before it could enter, including arrivals
+  still waiting), per-link density (veh/km) and heat
   relative to jam density, hottest links
 - **Replay viewer** (`gridlock/viewer.py`): one HTML file with embedded
   compact JSON (integer positions, per-link counts, a one-character signal
@@ -121,7 +123,7 @@ Run a 20-minute simulation on a 5x5 grid and write the replay:
 ```
 $ python3 -m gridlock --grid 5x5 --minutes 20
 gridlock-sim: 5x5 grid, 80 links, 4800 veh/h demand, seed 1
-ran 2400 ticks in 2.6 s wall time
+ran 2400 ticks in 1.7 s wall time
 
 simulated time   : 1200 s
 vehicles         : 1566 arrived, 1566 spawned, 1360 completed, 206 still driving, 0 waiting to enter
@@ -129,6 +131,7 @@ peak in network  : 213 vehicles (peak entry queue 7)
 throughput       : 4080.0 veh/h
 trip time        : mean 117.0 s, median 104.5 s, p95 241.5 s
 mean delay       : 79.1 s per trip
+entry wait       : mean 1.0 s, max 61.5 s (queued at the boundary)
 hottest links    :
   link  20  (2,1)->(3,1)   71.4 veh/km  heat 0.50
   link  16  (1,1)->(2,1)   59.4 veh/km  heat 0.42
@@ -151,7 +154,19 @@ python3 -m gridlock --help
 
 `--demand` is vehicles per hour entering from **each** side (default 1200).
 Push it to 1500+ on a 5x5 grid and entry queues start to grow — the grid
-saturates.
+saturates. Trip time and delay only count time inside the network, so the
+entry-wait line is what shows saturation: on a 3x3 grid at 2500 veh/h per
+side only 474 of 1636 arrivals get in within 10 minutes:
+
+```
+$ python3 -m gridlock --grid 3x3 --minutes 10 --demand 2500 --out ''
+...
+vehicles         : 1636 arrived, 474 spawned, 232 completed, 242 still driving, 1162 waiting to enter
+peak in network  : 251 vehicles (peak entry queue 1162)
+...
+entry wait       : mean 174.3 s, max 542.0 s (queued at the boundary)
+...
+```
 
 ## Viewing the replay in a browser
 

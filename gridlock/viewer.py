@@ -129,6 +129,7 @@ const rows = [
   ['Vehicles spawned', S.spawned], ['Trips completed', S.completed],
   ['Throughput', S.throughput_vph + ' veh/h'], ['Mean trip time', S.mean_trip_s + ' s'],
   ['p95 trip time', S.p95_trip_s + ' s'], ['Mean delay', S.mean_delay_s + ' s'],
+  ['Mean entry wait', S.mean_entry_wait_s + ' s'],
   ['Peak vehicles in network', S.active_peak], ['Peak entry queue', S.queued_peak]];
 document.getElementById('summary').innerHTML =
   rows.map(r => '<tr><td>' + r[0] + '</td><td>' + r[1] + '</td></tr>').join('');

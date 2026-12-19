@@ -3,6 +3,9 @@
 * throughput   -- completed trips per hour of simulated time
 * trip time    -- mean / median / 95th percentile door-to-door seconds
 * delay        -- trip time minus free-flow time (route length / v0)
+* entry wait   -- time arrivals spent queued at the boundary before they
+                  could enter (not part of trip time, which starts at
+                  spawn); grows without bound once the grid saturates
 * per-link heat -- time-mean density (veh/km) and a 0..1 heat value
                    relative to jam density, plus vehicles discharged
 """
@@ -53,6 +56,8 @@ def summarize(sim):
     heat = link_heat(sim)
     hottest = sorted(heat, key=lambda h: (-h["density"], h["lid"]))[:5]
     ledger = sim.ledger()
+    waits, still_queued = sim.entry_waits()
+    all_waits = waits + still_queued
     return {
         "sim_seconds": round(sim.t, 1),
         "arrived": ledger["arrived"],
@@ -67,6 +72,9 @@ def summarize(sim):
         "median_trip_s": round(percentile(times, 50), 1),
         "p95_trip_s": round(percentile(times, 95), 1),
         "mean_delay_s": round(sum(delays) / len(delays), 1) if delays else 0.0,
+        "mean_entry_wait_s": round(sum(all_waits) / len(all_waits), 1)
+        if all_waits else 0.0,
+        "max_entry_wait_s": round(max(all_waits), 1) if all_waits else 0.0,
         "hottest_links": [{"lid": h["lid"], "density": round(h["density"], 1),
                            "heat": round(h["heat"], 3)} for h in hottest],
     }
@@ -87,6 +95,8 @@ def format_summary(summary, network):
         % (summary["mean_trip_s"], summary["median_trip_s"],
            summary["p95_trip_s"]),
         "mean delay       : %.1f s per trip" % summary["mean_delay_s"],
+        "entry wait       : mean %.1f s, max %.1f s (queued at the boundary)"
+        % (summary["mean_entry_wait_s"], summary["max_entry_wait_s"]),
         "hottest links    :",
     ]
     for h in summary["hottest_links"]:

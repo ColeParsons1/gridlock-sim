@@ -43,7 +43,7 @@ class Vehicle:
     """
 
     __slots__ = ("vid", "route", "route_idx", "link", "pos", "speed",
-                 "spawn_time", "distance", "_a")
+                 "spawn_time", "distance", "entry_wait", "_a")
 
     def __init__(self, vid, route, link, pos, speed, spawn_time):
         self.vid = vid
@@ -54,6 +54,7 @@ class Vehicle:
         self.speed = speed
         self.spawn_time = spawn_time
         self.distance = 0.0  # total meters traveled (for trip stats)
+        self.entry_wait = 0.0  # seconds spent queued outside the network
 
     @property
     def next_link(self):

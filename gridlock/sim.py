@@ -81,14 +81,16 @@ class Trip:
     """Completed trip record used by the analytics layer."""
 
     __slots__ = ("vid", "trip_time", "free_flow_time", "route_length",
-                 "delay")
+                 "delay", "entry_wait")
 
-    def __init__(self, vid, trip_time, free_flow_time, route_length):
+    def __init__(self, vid, trip_time, free_flow_time, route_length,
+                 entry_wait=0.0):
         self.vid = vid
-        self.trip_time = trip_time
+        self.trip_time = trip_time      # in the network: spawn to exit
         self.free_flow_time = free_flow_time
         self.route_length = route_length
         self.delay = trip_time - free_flow_time
+        self.entry_wait = entry_wait    # queued at the boundary before spawn
 
 
 class Simulation:
@@ -219,8 +221,9 @@ class Simulation:
             lst = by_link[lid]
             rear = lst[0].pos if lst else float("inf")
             if rear >= self._entry_room + 0.5:
-                queue.popleft()
+                arrived_at = queue.popleft()
                 veh = self._spawn_vehicle(lid)
+                veh.entry_wait = t - arrived_at
                 lst.insert(0, veh)
         queued = sum(len(q) for q in self.queues.values())
         if queued > self.queued_peak:
@@ -279,7 +282,8 @@ class Simulation:
                     route_len = sum(links[l].length for l in veh.route)
                     free_flow = route_len / params.v0
                     self.trips.append(Trip(veh.vid, t + dt - veh.spawn_time,
-                                           free_flow, route_len))
+                                           free_flow, route_len,
+                                           veh.entry_wait))
                     veh.route_idx = len(veh.route)  # marks finished
                     self.link_departures[lid] += 1
                     self.completed += 1
@@ -364,6 +368,14 @@ class Simulation:
             if progress is not None and k % 600 == 0:
                 progress(self)
         return self
+
+    def entry_waits(self):
+        """Seconds each spawned vehicle waited at the boundary, plus the
+        (still growing) waits of arrivals queued right now."""
+        spawned = [tr.entry_wait for tr in self.trips]
+        spawned += [v.entry_wait for v in self.vehicles]
+        queued = [self.t - a for q in self.queues.values() for a in q]
+        return spawned, queued
 
     def ledger(self):
         """Demand conservation ledger at the current time."""
