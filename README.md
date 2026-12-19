@@ -203,6 +203,7 @@ python3 -m gridlock --grid 5x5 --minutes 30            # the spec'd default run
 python3 -m gridlock --grid 8x6 --demand 1500 --seed 4  # bigger city, heavier demand
 python3 -m gridlock --offset 9 --out wave.html         # green-wave signal offsets
 python3 -m gridlock --green 35 --yellow 4 --record 1   # longer greens, finer replay
+python3 -m gridlock --green-ns 30 --green-ew 20   # unequal split of the cycle
 python3 -m gridlock --help
 ```
 

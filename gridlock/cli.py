@@ -61,6 +61,10 @@ def build_parser():
                    help="block length in meters (default 120)")
     p.add_argument("--green", type=float, default=25.0,
                    help="green seconds per axis (default 25)")
+    p.add_argument("--green-ns", type=float, metavar="SECONDS",
+                   help="north/south green, overriding --green")
+    p.add_argument("--green-ew", type=float, metavar="SECONDS",
+                   help="east/west green, overriding --green")
     p.add_argument("--yellow", type=float, default=4.0,
                    help="yellow seconds per axis (default 4)")
     p.add_argument("--offset", type=float, default=0.0,
@@ -82,15 +86,22 @@ def build_parser():
     return p
 
 
+def greens(args):
+    """(north/south, east/west) green seconds after per-axis overrides."""
+    return (args.green if args.green_ns is None else args.green_ns,
+            args.green if args.green_ew is None else args.green_ew)
+
+
 def run_sweep(args):
     cols, rows = args.grid
+    ns, ew = greens(args)
     print("gridlock-sim fundamental diagram: %dx%d grid, %g simulated minutes "
           "per point, seed %d\n" % (cols, rows, args.minutes, args.seed))
     started = time.time()
     rows_out = fundamental_diagram(
         args.sweep, cols=cols, rows=rows, minutes=args.minutes, seed=args.seed,
-        net_kw=dict(block=args.block, ns_green=args.green, ns_yellow=args.yellow,
-                    ew_green=args.green, ew_yellow=args.yellow,
+        net_kw=dict(block=args.block, ns_green=ns, ns_yellow=args.yellow,
+                    ew_green=ew, ew_yellow=args.yellow,
                     offset_step=args.offset),
         dt=args.dt, route_choice=args.routes)
     print(format_diagram(rows_out))
@@ -107,6 +118,8 @@ def validate(parser, args):
          "--block must be at least %g m (room for a queue of cars)" % MIN_BLOCK),
         (args.green > 0 and args.yellow > 0,
          "--green and --yellow must be positive seconds"),
+        (all(g is None or g > 0 for g in (args.green_ns, args.green_ew)),
+         "--green-ns and --green-ew must be positive seconds"),
         (0.05 <= args.dt <= 1.0,
          "--dt must be between 0.05 and 1.0 s (IDM integration step)"),
         (args.record >= args.dt,
@@ -142,8 +155,9 @@ def main(argv=None):
         print("\nsaturation flow: %.0f veh/h of green (discharge headway %.2f s, "
               "start-up lost time %.1f s)" % (flow, headway, lost))
         return 0
-    net = Network(cols, rows, block=args.block, ns_green=args.green,
-                  ns_yellow=args.yellow, ew_green=args.green,
+    ns, ew = greens(args)
+    net = Network(cols, rows, block=args.block, ns_green=ns,
+                  ns_yellow=args.yellow, ew_green=ew,
                   ew_yellow=args.yellow, offset_step=args.offset)
     demand = DemandMatrix(args.sides if args.sides is not None
                           else {side: args.demand for side in "NSEW"})
@@ -152,6 +166,9 @@ def main(argv=None):
                      record_interval=args.record, route_choice=args.routes)
     print("gridlock-sim: %dx%d grid, %d links, %.0f veh/h demand, seed %d"
           % (cols, rows, len(net.links), demand.total(), args.seed))
+    if ns != ew:
+        print("signal plan      : N/S green %g s, E/W green %g s, yellow %g s, "
+              "cycle %g s" % (ns, ew, args.yellow, ns + ew + 2 * args.yellow))
     if args.sides is not None:
         print("demand by side   : %s" % ", ".join(
             "%s %.0f" % (side, demand.rates.get(side, 0.0)) for side in "NESW"))
