@@ -22,6 +22,27 @@ def parse_grid(text):
     return cols, rows
 
 
+def parse_sides(text):
+    """``N=1500,S=1500,E=600`` -> {'N': 1500.0, ...} (unlisted sides: 0)."""
+    rates = {}
+    for part in text.split(","):
+        side, sep, value = part.strip().partition("=")
+        side = side.strip().upper()
+        if not sep or side not in ("N", "S", "E", "W"):
+            raise argparse.ArgumentTypeError(
+                "--sides takes SIDE=VEH_PER_HOUR pairs, e.g. N=1500,S=1500,E=600")
+        if side in rates:
+            raise argparse.ArgumentTypeError("side %s given twice" % side)
+        try:
+            rate = float(value)
+        except ValueError:
+            raise argparse.ArgumentTypeError("rate for %s is not a number" % side)
+        if rate < 0:
+            raise argparse.ArgumentTypeError("rate for %s must be >= 0" % side)
+        rates[side] = rate
+    return rates
+
+
 def build_parser():
     p = argparse.ArgumentParser(
         prog="python3 -m gridlock",
@@ -33,6 +54,9 @@ def build_parser():
     p.add_argument("--seed", type=int, default=1, help="RNG seed (default 1)")
     p.add_argument("--demand", type=float, default=1200.0,
                    help="vehicles/hour entering from EACH side (default 1200)")
+    p.add_argument("--sides", type=parse_sides, metavar="N=..,S=..,E=..,W=..",
+                   help="per-side demand in veh/h, overriding --demand; "
+                        "unlisted sides get none")
     p.add_argument("--block", type=float, default=120.0,
                    help="block length in meters (default 120)")
     p.add_argument("--green", type=float, default=25.0,
@@ -121,12 +145,16 @@ def main(argv=None):
     net = Network(cols, rows, block=args.block, ns_green=args.green,
                   ns_yellow=args.yellow, ew_green=args.green,
                   ew_yellow=args.yellow, offset_step=args.offset)
-    demand = DemandMatrix({side: args.demand for side in "NSEW"})
+    demand = DemandMatrix(args.sides if args.sides is not None
+                          else {side: args.demand for side in "NSEW"})
     sim = Simulation(net, demand, seed=args.seed, dt=args.dt,
                      duration=args.minutes * 60.0,
                      record_interval=args.record, route_choice=args.routes)
     print("gridlock-sim: %dx%d grid, %d links, %.0f veh/h demand, seed %d"
           % (cols, rows, len(net.links), demand.total(), args.seed))
+    if args.sides is not None:
+        print("demand by side   : %s" % ", ".join(
+            "%s %.0f" % (side, demand.rates.get(side, 0.0)) for side in "NESW"))
     started = time.time()
     sim.run()
     print("ran %d ticks in %.1f s wall time\n"

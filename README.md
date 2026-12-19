@@ -207,6 +207,21 @@ python3 -m gridlock --help
 ```
 
 `--demand` is vehicles per hour entering from **each** side (default 1200).
+`--sides N=1800,S=1800,E=400,W=400` sets each side separately (unlisted
+sides get no demand):
+
+```
+$ python3 -m gridlock --sides N=1800,S=1800,E=400,W=400 --minutes 20 --out ''
+gridlock-sim: 5x5 grid, 80 links, 4400 veh/h demand, seed 1
+demand by side   : N 1800, E 400, S 1800, W 400
+...
+throughput       : 3747.0 veh/h
+trip time        : mean 111.9 s, median 107.0 s, p95 203.4 s
+mean delay       : 73.1 s per trip
+...
+```
+
+
 Push it to 1500+ on a 5x5 grid and entry queues start to grow — the grid
 saturates. Trip time and delay only count time inside the network, so the
 entry-wait line is what shows saturation: on a 3x3 grid at 2500 veh/h per

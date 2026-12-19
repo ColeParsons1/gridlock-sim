@@ -29,6 +29,10 @@ class TestCliValidation(unittest.TestCase):
         self.assert_usage_error(["--grid", "1x5"], "at least 2x2")
         self.assert_usage_error(["--grid", "five"], "grid must look like 5x5")
         self.assert_usage_error(["--sweep", "200,abc"], "comma-separated")
+        self.assert_usage_error(["--sides", "N=100,X=5"], "SIDE=VEH_PER_HOUR")
+        self.assert_usage_error(["--sides", "N=-1"], "must be >= 0")
+        self.assert_usage_error(["--sides", "N=1,N=2"], "given twice")
+        self.assert_usage_error(["--sides", "N=fast"], "not a number")
         self.assert_usage_error(["--sweep", "-1"], "demands >= 0")
 
     def test_short_run_prints_summary(self):
@@ -37,6 +41,17 @@ class TestCliValidation(unittest.TestCase):
             code = cli.main(["--grid", "3x3", "--minutes", "2", "--out", ""])
         self.assertEqual(code, 0)
         self.assertIn("throughput", out.getvalue())
+
+    def test_per_side_demand(self):
+        self.assertEqual(cli.parse_sides("n=1500, S=900"), {"N": 1500.0, "S": 900.0})
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = cli.main(["--grid", "3x3", "--minutes", "3", "--sides",
+                             "N=1500,S=1500", "--out", ""])
+        self.assertEqual(code, 0)
+        text = out.getvalue()
+        self.assertIn("3000 veh/h demand", text)
+        self.assertIn("demand by side   : N 1500, E 0, S 1500, W 0", text)
 
     def test_library_rejects_bad_values(self):
         self.assertRaises(ValueError, Network, 3, 3, block=10.0)
