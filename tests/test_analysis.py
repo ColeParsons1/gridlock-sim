@@ -88,6 +88,14 @@ class TestSaturationFlow(unittest.TestCase):
         quick = saturation_flow(IDMParams(a_max=2.0), cars=40)[0]
         self.assertGreater(quick, slow)
 
+    def test_discharge_is_not_throttled_at_the_intersection(self):
+        # cars used to brake for a receiving link whose rear car was under
+        # 7 m in, capping discharge near 1030 veh/h and tying it to the tick
+        coarse = saturation_flow(cars=40, dt=0.5)[0]
+        fine = saturation_flow(cars=40, dt=0.1)[0]
+        self.assertGreater(coarse, 1350.0)
+        self.assertAlmostEqual(coarse / fine, 1.0, delta=0.03)
+
     def test_rejects_queue_longer_than_block(self):
         self.assertRaises(ValueError, saturation_flow, cars=80)
 

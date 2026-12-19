@@ -181,15 +181,13 @@ class Simulation:
     # ------------------------------------------------------------------
     # stepping
 
-    def _blocked_at_stop_line(self, veh, next_link, min_pos_next):
-        """True when ``veh`` may not cross its downstream stop line now.
+    def _signal_holds(self, veh):
+        """True when the signal ahead of ``veh`` tells it to stop.
 
-        Red always blocks.  Yellow blocks only a vehicle that can still
+        Red always holds.  Yellow holds only a vehicle that can still
         stop comfortably before the line (the classic dilemma-zone rule).
-        A green or committed vehicle is still held when the receiving link
-        has no room at its entrance.
         """
-        if next_link is None:
+        if veh.next_link is None:
             return False  # end of route: the vehicle simply exits
         link = self.network.links[veh.link]
         signal = link.to_node.signal
@@ -202,7 +200,17 @@ class Simulation:
             stopping = veh.speed * veh.speed / (2.0 * self.params.b_comfort)
             if stopping < gap:
                 return True
-        return min_pos_next[next_link] < self._entry_room
+        return False
+
+    def _blocked_at_stop_line(self, veh, next_link, min_pos_next):
+        """True when ``veh`` may not cross its downstream stop line now:
+        the signal holds it, or the rear car of the receiving link has not
+        yet cleared the intersection by a car length."""
+        if next_link is None:
+            return False
+        if self._signal_holds(veh):
+            return True
+        return min_pos_next[next_link] < self.params.length + 0.1
 
     def _build_orderings(self):
         by_link = [[] for _ in self.network.links]
@@ -255,12 +263,22 @@ class Simulation:
                     leader = lst[idx + 1]
                     gap = leader.pos - length - veh.pos
                     a = idm_acceleration(params, veh.speed, gap, leader.speed)
-                elif self._blocked_at_stop_line(veh, veh.next_link,
-                                                min_pos_next):
+                elif veh.next_link is None:
+                    a = idm_acceleration(params, veh.speed, None, 0.0)
+                elif self._signal_holds(veh):
                     a = idm_acceleration(params, veh.speed,
                                          stop_line - veh.pos, 0.0)
                 else:
-                    a = idm_acceleration(params, veh.speed, None, 0.0)
+                    # follow the rear car of the receiving link across the
+                    # intersection, as a driver would on a green
+                    ahead = by_link[veh.next_link]
+                    if ahead:
+                        rear_car = ahead[0]
+                        gap = stop_line - veh.pos + rear_car.pos - length
+                        a = idm_acceleration(params, veh.speed, gap,
+                                             rear_car.speed)
+                    else:
+                        a = idm_acceleration(params, veh.speed, None, 0.0)
                 veh._a = a if a > a_floor else a_floor
 
         # 4. integration + collision guard ----------------------------

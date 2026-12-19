@@ -23,14 +23,14 @@ How it is scored, with the measured values as of 2026-12-18:
   | demand/side | flow (veh/h) | density (veh/km) |
   |---|---|---|
   | 200 | 776 | 1.9 |
-  | 600 | 2244 | 6.0 |
-  | 1000 | 3730 | 12.5 |
-  | **1200** | **4334 (peak)** | **22.3** |
-  | 1600 | 4052 | 36.3 |
-  | 2000 | 3774 | 46.0 |
+  | 600 | 2244 | 5.9 |
+  | 1000 | 3756 | 11.6 |
+  | **1200** | **4496 (peak)** | **17.0** |
+  | 1600 | 4486 | 33.3 |
+  | 2000 | 4184 | 43.4 |
 
-  The classic shape: flow rises, peaks at **4334 veh/h at ~22 veh/km**,
-  then falls ~13% as the grid congests toward jam density (~154 veh/km on
+  The classic shape: flow rises, peaks at **4496 veh/h at ~17 veh/km**,
+  then falls ~7% as the grid congests toward jam density (~154 veh/km on
   a link). Reproduce the table exactly with `--sweep` (the library default
   yellow is 5 s; the CLI default is 4 s):
 
@@ -41,13 +41,13 @@ How it is scored, with the measured values as of 2026-12-18:
   demand/side  flow (veh/h)  density (veh/km)  queued at end
   -----------  ------------  ----------------  -------------
           200           776               1.9              0
-          600          2244               6.0              1
-         1000          3730              12.5              0
-         1200          4334              22.3              1   <- peak
-         1600          4052              36.3            667
-         2000          3774              46.0           1574
+          600          2244               5.9              1
+         1000          3756              11.6              0
+         1200          4496              17.0              1   <- peak
+         1600          4486              33.3            493
+         2000          4184              43.4           1398
 
-  6 runs in 19.8 s wall time
+  6 runs in 21.0 s wall time
   ```
 
   `tests/test_analysis.py` freezes the shape on a faster 4x4, 10-minute
@@ -73,16 +73,21 @@ How it is scored, with the measured values as of 2026-12-18:
           4.0                   900               7.2                7.2               16.1     22
           6.0                   600               4.6                4.6               16.1     15
 
-  saturation flow: 1029 veh/h of green (discharge headway 3.50 s, start-up lost time 3.0 s)
+  saturation flow: 1432 veh/h of green (discharge headway 2.51 s, start-up lost time 5.4 s)
   ```
 
-  The last line times 40 cars leaving a standing queue at green. At
-  1029 veh/h of green it is well below the ~1800 veh/h/lane of real
-  signalized lanes, which is the calibration gap below.
+  The last line times 40 cars leaving a standing queue at green. It used
+  to read 1029 veh/h: a car at the line treated a receiving link whose
+  rear car was under 7 m in as a red light and braked. Cars now follow
+  that rear car across the intersection, which also removed the
+  tick-size dependence (1427 veh/h at `--dt 0.1`). The rest of the gap
+  to the ~1800 veh/h/lane of real lanes is IDM calibration: `T=1.0`
+  gives 1775 veh/h, `T=1.0, a=1.5` gives 1895.
 - **Signal timing, measured** (5x5, 30 min, 1200 veh/h/side, all else
-  fixed): green 15 s -> **3788 veh/h, 147.0 s mean delay**; green 25 s
-  -> **4334 veh/h, 126.9 s**; green 45 s -> **4410 veh/h, 97.4 s**.
-  Longer greens buy throughput and delay until cycle lost-time takes over.
+  fixed, `--yellow 5`): green 15 s -> **3838 veh/h, 147.3 s mean delay**;
+  green 25 s -> **4496 veh/h, 87.7 s**; green 45 s -> **4424 veh/h,
+  87.6 s**. Short cycles lose capacity to yellow time; past ~25 s the
+  longer red on the cross street cancels the gain.
 - **Units tests** (`tests/`): IDM free-road speed (formula and in-sim),
   signal phase sequence/period/offsets, BFS route validity, minimum
   headway always greater than a car length, the no-lost-vehicles
@@ -90,8 +95,9 @@ How it is scored, with the measured values as of 2026-12-18:
   viewer payload — 18 tests, ~3 s.
 - **Scale and speed**: 5x5 grids, thousands of vehicles, 30-minute
   simulated days — the default 20-minute 5x5 run (1,566 vehicles) plays
-  back at **~460 simulated seconds per second** (2,400 ticks in 2.6 s);
-  a saturated 30-minute run integrates at **~280 sim-seconds/second**.
+  back at **~500 simulated seconds per second** (2,400 ticks in 2.4 s);
+  a saturated 30-minute run (2000 veh/h/side) integrates at **~200
+  sim-seconds/second** (3,600 ticks in 8.8 s).
 
 The scoreboard is fully runnable:
 
@@ -136,7 +142,9 @@ a given seed.
   - entry queues outside the network when the first block is full
   - yellow dilemma-zone rule: a car that cannot stop comfortably proceeds
   - collision guard (bumper gap never closes) and spill-back guard (no car
-    enters a link whose entrance is occupied)
+    crosses into a link until the rear car there has cleared the
+    intersection by a car length); on a green the car at the line follows
+    that rear car across the intersection with IDM instead of stopping
   - conservation ledger: `arrived = spawned + queued`,
     `spawned = active + completed`
   - per-link vehicle-seconds and departures computed from the
@@ -169,23 +177,23 @@ Run a 20-minute simulation on a 5x5 grid and write the replay:
 ```
 $ python3 -m gridlock --grid 5x5 --minutes 20
 gridlock-sim: 5x5 grid, 80 links, 4800 veh/h demand, seed 1
-ran 2400 ticks in 1.7 s wall time
+ran 2400 ticks in 2.4 s wall time
 
 simulated time   : 1200 s
-vehicles         : 1566 arrived, 1566 spawned, 1360 completed, 206 still driving, 0 waiting to enter
-peak in network  : 213 vehicles (peak entry queue 7)
-throughput       : 4080.0 veh/h
-trip time        : mean 117.0 s, median 104.5 s, p95 241.5 s
-mean delay       : 79.1 s per trip
-entry wait       : mean 1.0 s, max 61.5 s (queued at the boundary)
+vehicles         : 1566 arrived, 1566 spawned, 1384 completed, 182 still driving, 0 waiting to enter
+peak in network  : 194 vehicles (peak entry queue 7)
+throughput       : 4152.0 veh/h
+trip time        : mean 107.9 s, median 99.5 s, p95 200.8 s
+mean delay       : 69.9 s per trip
+entry wait       : mean 0.9 s, max 44.0 s (queued at the boundary)
 hottest links    :
-  link  20  (2,1)->(3,1)   71.4 veh/km  heat 0.50
-  link  16  (1,1)->(2,1)   59.4 veh/km  heat 0.42
-  link  28  (4,1)->(3,1)   58.9 veh/km  heat 0.41
-  link  12  (4,0)->(4,1)   55.5 veh/km  heat 0.39
-  link  61  (3,3)->(2,3)   44.0 veh/km  heat 0.31
+  link  28  (4,1)->(3,1)   57.0 veh/km  heat 0.40
+  link  12  (4,0)->(4,1)   49.6 veh/km  heat 0.35
+  link  20  (2,1)->(3,1)   40.4 veh/km  heat 0.28
+  link  57  (2,3)->(1,3)   39.6 veh/km  heat 0.28
+  link  13  (0,1)->(1,1)   35.7 veh/km  heat 0.25
 
-wrote viewer.html (992 KB, 601 frames)
+wrote viewer.html (920 KB, 601 frames)
 ```
 
 Other options:
@@ -202,15 +210,15 @@ python3 -m gridlock --help
 Push it to 1500+ on a 5x5 grid and entry queues start to grow — the grid
 saturates. Trip time and delay only count time inside the network, so the
 entry-wait line is what shows saturation: on a 3x3 grid at 2500 veh/h per
-side only 474 of 1636 arrivals get in within 10 minutes:
+side only 477 of 1636 arrivals get in within 10 minutes:
 
 ```
 $ python3 -m gridlock --grid 3x3 --minutes 10 --demand 2500 --out ''
 ...
-vehicles         : 1636 arrived, 474 spawned, 232 completed, 242 still driving, 1162 waiting to enter
-peak in network  : 251 vehicles (peak entry queue 1162)
+vehicles         : 1636 arrived, 477 spawned, 251 completed, 226 still driving, 1159 waiting to enter
+peak in network  : 242 vehicles (peak entry queue 1159)
 ...
-entry wait       : mean 174.3 s, max 542.0 s (queued at the boundary)
+entry wait       : mean 175.5 s, max 542.0 s (queued at the boundary)
 ...
 ```
 
@@ -220,18 +228,19 @@ By default every car between the same entry and exit follows the one BFS
 shortest path, which piles traffic onto a few streets. `--routes random`
 gives each car a uniformly random shortest path instead (the arrival
 schedule is unchanged, routes draw from their own RNG stream). On the
-default 20-minute run that halves the hottest link's density and cuts
-mean delay from 79.1 s to 66.7 s:
+default 20-minute run that cuts the hottest link's density from 57.0 to
+34.0 veh/km and mean delay from 69.9 s to 64.3 s:
 
 ```
 $ python3 -m gridlock --grid 5x5 --minutes 20 --routes random --out ''
 ...
-throughput       : 4251.0 veh/h
-trip time        : mean 104.5 s, median 101.0 s, p95 188.5 s
-mean delay       : 66.7 s per trip
-entry wait       : mean 0.8 s, max 12.0 s (queued at the boundary)
+peak in network  : 166 vehicles (peak entry queue 7)
+throughput       : 4278.0 veh/h
+trip time        : mean 102.2 s, median 99.0 s, p95 183.4 s
+mean delay       : 64.3 s per trip
+entry wait       : mean 0.8 s, max 15.0 s (queued at the boundary)
 hottest links    :
-  link  28  (4,1)->(3,1)   36.9 veh/km  heat 0.26
+  link  67  (0,4)->(1,4)   34.0 veh/km  heat 0.24
 ...
 ```
 
@@ -290,9 +299,9 @@ The physics fidelity is the center of gravity, so most of the remaining
 work is hard-problem work on the emergent-flow engine:
 
 - **Calibration against published IDM parameters** — `saturation_flow`
-  now measures queue discharge (1029 veh/h of green with the default
-  parameters, far under the real ~1800 veh/h/lane); find what holds it
-  down and calibrate `T`, `a`, `b` against real saturation flows.
+  measures queue discharge (1432 veh/h of green with the default
+  parameters, under the real ~1800 veh/h/lane); pick defaults for `T`,
+  `a`, `b` against published urban saturation flows.
 - **Stop-wave fidelity** — the measured stop waves (10-14 km/h) sit at
   the low end of empirical values; investigate whether the 0.5 s tick
   and the bumper-gap guard smear the wave, and whether a variable-order
