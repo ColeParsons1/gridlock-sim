@@ -25,7 +25,6 @@ class TestCliValidation(unittest.TestCase):
         self.assert_usage_error(["--dt", "0"], "--dt must be between")
         self.assert_usage_error(["--dt", "2"], "--dt must be between")
         self.assert_usage_error(["--record", "0"], "--record must be at least")
-        self.assert_usage_error(["--offset", "-2"], "--offset must be")
         self.assert_usage_error(["--grid", "1x5"], "at least 2x2")
         self.assert_usage_error(["--grid", "five"], "grid must look like 5x5")
         self.assert_usage_error(["--sweep", "200,abc"], "comma-separated")

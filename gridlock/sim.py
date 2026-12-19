@@ -37,6 +37,8 @@ PHASE_CODES = {"ns_green": "G", "ns_yellow": "Y", "ew_green": "g",
 
 ROUTE_CHOICES = ("fixed", "random")
 
+STOP_SPEED = 0.5  # m/s: falling below this after moving counts as a stop
+
 LANE_OFFSET = 3.0  # meters to the right of the street centerline
 
 
@@ -128,7 +130,7 @@ class Trip:
     """Completed trip record used by the analytics layer."""
 
     __slots__ = ("vid", "trip_time", "free_flow_time", "route_length",
-                 "delay", "entry_wait", "end_time")
+                 "delay", "entry_wait", "end_time", "stops")
 
     def __init__(self, vid, trip_time, free_flow_time, route_length,
                  entry_wait=0.0):
@@ -139,6 +141,7 @@ class Trip:
         self.delay = trip_time - free_flow_time
         self.entry_wait = entry_wait    # queued at the boundary before spawn
         self.end_time = None            # simulation time the trip ended
+        self.stops = 0                  # halts after moving (see Vehicle)
 
 
 class Simulation:
@@ -361,6 +364,7 @@ class Simulation:
         for lid, lst in enumerate(by_link):
             stop_line = links[lid].length
             for idx, veh in enumerate(lst):
+                was_moving = veh.speed >= STOP_SPEED
                 veh.speed = max(0.0, veh.speed + veh._a * dt)
                 new_pos = veh.pos + veh.speed * dt
                 if idx + 1 < len(lst):
@@ -373,6 +377,8 @@ class Simulation:
                         veh, veh.next_link, min_pos_next):
                     new_pos = min(max(veh.pos, stop_line - 0.25), stop_line)
                     veh.speed = 0.0
+                if was_moving and veh.speed < STOP_SPEED:
+                    veh.stops += 1
                 move = new_pos - veh.pos
                 if move > 0.0:
                     veh.distance += move
@@ -394,6 +400,7 @@ class Simulation:
                     trip = Trip(veh.vid, t + dt - veh.spawn_time, free_flow,
                                 route_len, veh.entry_wait)
                     trip.end_time = t + dt
+                    trip.stops = veh.stops
                     self.trips.append(trip)
                     veh.route_idx = len(veh.route)  # marks finished
                     self.link_departures[lid] += 1

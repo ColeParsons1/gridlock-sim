@@ -130,7 +130,9 @@ a given seed.
     link per travel direction), configurable block length
   - fixed-time signal at every intersection cycling
     N/S green -> N/S yellow -> E/W green -> E/W yellow, with a per-node
-    offset (`offset_step * (i + j)`) for green waves
+    offset (`offset_step * (i + j)`) for green waves; a node's cycle runs
+    `offset_step` ahead of its west/north neighbour, so a negative step of
+    block / speed favours eastbound and southbound traffic
   - entry links on all four sides, boundary exits, deterministic BFS routing
     or a uniformly random shortest path per car (`--routes random`)
 - **Vehicles** (`gridlock/vehicles.py`)
@@ -186,7 +188,7 @@ vehicles         : 1566 arrived, 1566 spawned, 1384 completed, 182 still driving
 peak in network  : 194 vehicles (peak entry queue 7)
 throughput       : 4152.0 veh/h
 trip time        : mean 107.9 s, median 99.5 s, p95 200.8 s
-mean delay       : 69.9 s per trip
+mean delay       : 69.9 s per trip, 1.90 stops per trip
 entry wait       : mean 0.9 s, max 44.0 s (queued at the boundary)
 hottest links    :
   link  28  (4,1)->(3,1)   57.0 veh/km  heat 0.40
@@ -203,7 +205,7 @@ Other options:
 ```
 python3 -m gridlock --grid 5x5 --minutes 30            # the spec'd default run
 python3 -m gridlock --grid 8x6 --demand 1500 --seed 4  # bigger city, heavier demand
-python3 -m gridlock --offset 9 --out wave.html         # green-wave signal offsets
+python3 -m gridlock --offset -8.6 --out wave.html      # eastbound/southbound green wave
 python3 -m gridlock --green 35 --yellow 4 --record 1   # longer greens, finer replay
 python3 -m gridlock --green-ns 30 --green-ew 20   # unequal split of the cycle
 python3 -m gridlock --help
@@ -220,7 +222,7 @@ demand by side   : N 1800, E 400, S 1800, W 400
 ...
 throughput       : 3747.0 veh/h
 trip time        : mean 111.9 s, median 107.0 s, p95 203.4 s
-mean delay       : 73.1 s per trip
+mean delay       : 73.1 s per trip, 1.98 stops per trip
 ...
 ```
 
@@ -270,6 +272,17 @@ entry wait       : mean 175.5 s, max 542.0 s (queued at the boundary)
 ...
 ```
 
+### Stops and green waves
+
+The summary counts stops per trip (a car slowing below 0.5 m/s after
+moving). They show a signal progression working: with only eastbound
+demand on an 8x2 grid, `offset_step = -8.63` s (120 m at 13.9 m/s) cuts
+stops from 1.12 to 0.43 per trip and delay from 43.0 s to 22.0 s, while
+the opposite sign (+8.63 s, a wave for westbound traffic) raises them to
+1.88 and 59.0 s (`tests/test_sim.py` checks the direction). Earlier
+README text suggested a positive `--offset 9`, which is the wrong sign
+for eastbound and southbound traffic.
+
 ### Gridlock detection
 
 If vehicles are in the network but none moves or leaves for 120 s
@@ -307,7 +320,7 @@ $ python3 -m gridlock --grid 5x5 --minutes 20 --routes random --out ''
 peak in network  : 166 vehicles (peak entry queue 7)
 throughput       : 4278.0 veh/h
 trip time        : mean 102.2 s, median 99.0 s, p95 183.4 s
-mean delay       : 64.3 s per trip
+mean delay       : 64.3 s per trip, 1.93 stops per trip
 entry wait       : mean 0.8 s, max 15.0 s (queued at the boundary)
 hottest links    :
   link  67  (0,4)->(1,4)   34.0 veh/km  heat 0.24

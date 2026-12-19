@@ -131,6 +131,8 @@ def summarize(sim):
         "median_trip_s": round(percentile(times, 50), 1),
         "p95_trip_s": round(percentile(times, 95), 1),
         "mean_delay_s": round(sum(delays) / len(delays), 1) if delays else 0.0,
+        "mean_stops": round(sum(tr.stops for tr in trips) / len(trips), 2)
+        if trips else 0.0,
         "mean_entry_wait_s": round(sum(all_waits) / len(all_waits), 1)
         if all_waits else 0.0,
         "max_entry_wait_s": round(max(all_waits), 1) if all_waits else 0.0,
@@ -156,7 +158,8 @@ def format_summary(summary, network):
         "trip time        : mean %.1f s, median %.1f s, p95 %.1f s"
         % (summary["mean_trip_s"], summary["median_trip_s"],
            summary["p95_trip_s"]),
-        "mean delay       : %.1f s per trip" % summary["mean_delay_s"],
+        "mean delay       : %.1f s per trip, %.2f stops per trip"
+        % (summary["mean_delay_s"], summary["mean_stops"]),
         "entry wait       : mean %.1f s, max %.1f s (queued at the boundary)"
         % (summary["mean_entry_wait_s"], summary["max_entry_wait_s"]),
     ]

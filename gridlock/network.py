@@ -193,8 +193,11 @@ class Network:
                 self.links.append(link)
 
         # Fixed-time signal at every intersection; a per-intersection offset
-        # (growing with i+j) creates a progressive green wave when
-        # offset_step > 0.
+        # of offset_step * (i + j) runs each node's cycle that much *ahead*
+        # of its west/north neighbour.  A negative step of block / speed
+        # (equivalently cycle - block / speed) therefore delays each green
+        # by the travel time, a green wave for eastbound and southbound
+        # traffic; a positive step favours westbound and northbound.
         self.cycle = dict(ns_green=ns_green, ns_yellow=ns_yellow,
                           ew_green=ew_green, ew_yellow=ew_yellow)
         self.offset_step = float(offset_step)

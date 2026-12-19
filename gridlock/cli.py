@@ -81,7 +81,10 @@ def build_parser():
     p.add_argument("--yellow", type=float, default=4.0,
                    help="yellow seconds per axis (default 4)")
     p.add_argument("--offset", type=float, default=0.0,
-                   help="signal offset step per (i+j) for green waves, seconds")
+                   help="signal offset step per (i+j) in seconds; a node's "
+                        "cycle runs this much ahead of its west/north "
+                        "neighbour, so -BLOCK/SPEED (e.g. -8.6) makes a green "
+                        "wave for eastbound and southbound traffic")
     p.add_argument("--routes", choices=("fixed", "random"), default="fixed",
                    help="one BFS shortest path per OD pair (fixed) or a random "
                         "shortest path per car (random)")
@@ -144,7 +147,6 @@ def validate(parser, args):
          "--dt must be between 0.05 and 1.0 s (IDM integration step)"),
         (args.record >= args.dt,
          "--record must be at least one tick (--dt %g s)" % args.dt),
-        (args.offset >= 0, "--offset must be zero or more seconds"),
         (0 < args.min_green <= args.max_green,
          "--min-green must be positive and no more than --max-green"),
     ]

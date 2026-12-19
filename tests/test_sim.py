@@ -135,6 +135,25 @@ class TestSimulation(unittest.TestCase):
         self.assertLess(self.sim.longest_standstill_s, 10.0)
         self.assertNotIn("GRIDLOCK", format_summary(summarize(self.sim), self.net))
 
+    def test_green_wave_offset_cuts_stops_for_its_direction(self):
+        from gridlock.metrics import summarize
+        def stops(offset):
+            net = Network(8, 2, ns_green=25, ns_yellow=4, ew_green=25,
+                          ew_yellow=4, offset_step=offset)
+            sim = Simulation(net, DemandMatrix({"W": 300.0}), seed=2,
+                             duration=900.0)
+            sim.run()
+            return summarize(sim)["mean_stops"]
+        travel = 120.0 / 13.9
+        flat, wave, against = stops(0.0), stops(-travel), stops(travel)
+        self.assertLess(wave, 0.6 * flat)
+        self.assertGreater(against, flat)
+
+    def test_stops_are_counted_per_trip(self):
+        for tr in self.sim.trips:
+            self.assertGreaterEqual(tr.stops, 0)
+        self.assertGreater(sum(tr.stops for tr in self.sim.trips), 0)
+
     def test_determinism(self):
         def run(seed):
             s = Simulation(Network(3, 3), DemandMatrix(), seed=seed,
