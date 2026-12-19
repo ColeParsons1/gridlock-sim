@@ -47,6 +47,38 @@ def link_heat(sim):
     return out
 
 
+def windows(sim, window=300.0):
+    """Per time window: arrivals, completed trips, mean trip time.
+
+    Returns a list of dicts with ``start`` and ``end`` (s), ``arrived``,
+    ``completed``, ``throughput_vph`` and ``mean_trip_s``.
+    """
+    n = max(1, int(-(-sim.t // window)))
+    rows = [{"start": k * window, "end": min((k + 1) * window, sim.t),
+             "arrived": 0, "completed": 0, "_times": []} for k in range(n)]
+    for t, _ in sim.arrivals[:sim._next_arrival]:
+        rows[min(int(t // window), n - 1)]["arrived"] += 1
+    for tr in sim.trips:
+        row = rows[min(int((tr.end_time - 1e-9) // window), n - 1)]
+        row["completed"] += 1
+        row["_times"].append(tr.trip_time)
+    for row in rows:
+        times = row.pop("_times")
+        span = max(row["end"] - row["start"], 1e-9)
+        row["throughput_vph"] = round(row["completed"] * 3600.0 / span, 1)
+        row["mean_trip_s"] = round(sum(times) / len(times), 1) if times else 0.0
+    return rows
+
+
+def format_windows(rows):
+    lines = ["  minutes     arrived  completed  veh/h   mean trip (s)"]
+    for r in rows:
+        lines.append("  %5.0f-%-5.0f %7d  %9d  %6.0f  %13.1f"
+                     % (r["start"] / 60, r["end"] / 60, r["arrived"],
+                        r["completed"], r["throughput_vph"], r["mean_trip_s"]))
+    return "\n".join(lines)
+
+
 def summarize(sim):
     """Headline metrics for a run as a plain dict (JSON-serializable)."""
     trips = sim.trips

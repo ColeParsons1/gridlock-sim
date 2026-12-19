@@ -6,9 +6,9 @@ import time
 
 from .analysis import (format_diagram, format_waves, fundamental_diagram,
                        saturation_flow, shockwave_speeds)
-from .metrics import format_summary, summarize
+from .metrics import format_summary, format_windows, summarize, windows
 from .network import MIN_BLOCK, Network
-from .sim import DemandMatrix, Simulation
+from .sim import PROFILES, DemandMatrix, Simulation
 from .viewer import write_viewer
 
 
@@ -57,6 +57,9 @@ def build_parser():
     p.add_argument("--sides", type=parse_sides, metavar="N=..,S=..,E=..,W=..",
                    help="per-side demand in veh/h, overriding --demand; "
                         "unlisted sides get none")
+    p.add_argument("--profile", choices=sorted(PROFILES), default="flat",
+                   help="demand over time: flat, peak (0.5x -> 1.5x at mid-run "
+                        "-> 0.5x) or ramp (0.25x -> 1.75x); all average 1x")
     p.add_argument("--block", type=float, default=120.0,
                    help="block length in meters (default 120)")
     p.add_argument("--green", type=float, default=25.0,
@@ -160,7 +163,8 @@ def main(argv=None):
                   ns_yellow=args.yellow, ew_green=ew,
                   ew_yellow=args.yellow, offset_step=args.offset)
     demand = DemandMatrix(args.sides if args.sides is not None
-                          else {side: args.demand for side in "NSEW"})
+                          else {side: args.demand for side in "NSEW"},
+                          profile=args.profile)
     sim = Simulation(net, demand, seed=args.seed, dt=args.dt,
                      duration=args.minutes * 60.0,
                      record_interval=args.record, route_choice=args.routes)
@@ -177,6 +181,9 @@ def main(argv=None):
     print("ran %d ticks in %.1f s wall time\n"
           % (int(round(sim.duration / sim.dt)), time.time() - started))
     print(format_summary(summarize(sim), net))
+    if args.profile != "flat":
+        print("\nby 5-minute window (%s demand profile):" % args.profile)
+        print(format_windows(windows(sim)))
     if args.out:
         size = write_viewer(sim, args.out)
         print("\nwrote %s (%.0f KB, %d frames)" % (args.out, size / 1024.0,

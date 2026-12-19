@@ -40,11 +40,41 @@ ROUTE_CHOICES = ("fixed", "random")
 LANE_OFFSET = 3.0  # meters to the right of the street centerline
 
 
-class DemandMatrix:
-    """Entry-side vehicle rates (veh/hour) feeding the grid boundary."""
+# Named demand profiles: (fraction of the run, rate multiplier) breakpoints,
+# linearly interpolated.  Each averages 1.0 over the run, so a profile
+# reshapes demand in time without changing the total.
+PROFILES = {
+    "flat": ((0.0, 1.0), (1.0, 1.0)),
+    "peak": ((0.0, 0.5), (0.5, 1.5), (1.0, 0.5)),       # rush hour mid-run
+    "ramp": ((0.0, 0.25), (1.0, 1.75)),                 # steadily building
+}
 
-    def __init__(self, rates=None):
+
+def profile_multiplier(profile, frac):
+    """Interpolated multiplier of ``profile`` at ``frac`` (0..1) of the run."""
+    points = PROFILES[profile] if isinstance(profile, str) else profile
+    if frac <= points[0][0]:
+        return points[0][1]
+    for (x0, y0), (x1, y1) in zip(points, points[1:]):
+        if frac <= x1:
+            return y0 + (y1 - y0) * (frac - x0) / (x1 - x0)
+    return points[-1][1]
+
+
+class DemandMatrix:
+    """Entry-side vehicle rates (veh/hour) feeding the grid boundary.
+
+    ``profile`` (a name from ``PROFILES`` or a list of breakpoints) varies
+    every rate over the run, e.g. ``"peak"`` builds to 1.5x the rate at
+    mid-run and falls back to 0.5x.
+    """
+
+    def __init__(self, rates=None, profile="flat"):
         rates = rates or {side: 600.0 for side in SIDES}
+        if isinstance(profile, str) and profile not in PROFILES:
+            raise ValueError("unknown demand profile %r (choose from %s)"
+                             % (profile, ", ".join(sorted(PROFILES))))
+        self.profile = profile
         self.rates = dict(rates)
         for side, rate in self.rates.items():
             if side not in SIDES:
@@ -61,8 +91,14 @@ class DemandMatrix:
         Per entry link, headways are exponential with the side's rate split
         evenly over that side's links.  The draw order is fixed (sides in
         sorted order, links in network order), so the schedule is a pure
-        function of the RNG state.
+        function of the RNG state.  A non-flat profile is applied by
+        thinning: draw at the profile's peak rate, keep each arrival with
+        probability multiplier / peak multiplier.
         """
+        points = (PROFILES[self.profile] if isinstance(self.profile, str)
+                  else self.profile)
+        top = max(m for _, m in points)
+        flat = all(m == top for _, m in points)
         arrivals = []
         for side in sorted(self.rates):
             rate = self.rates[side]
@@ -70,11 +106,20 @@ class DemandMatrix:
             if rate <= 0 or not links:
                 continue
             per_link_rate = (rate / 3600.0) / len(links)
+            if flat:
+                for lid in links:
+                    t = rng.expovariate(per_link_rate)
+                    while t < duration:
+                        arrivals.append((t, lid))
+                        t += rng.expovariate(per_link_rate)
+                continue
             for lid in links:
-                t = rng.expovariate(per_link_rate)
+                t = rng.expovariate(per_link_rate * top)
                 while t < duration:
-                    arrivals.append((t, lid))
-                    t += rng.expovariate(per_link_rate)
+                    keep = profile_multiplier(points, t / duration) / top
+                    if rng.random() < keep:
+                        arrivals.append((t, lid))
+                    t += rng.expovariate(per_link_rate * top)
         arrivals.sort(key=lambda item: (item[0], item[1]))
         return arrivals
 
@@ -83,7 +128,7 @@ class Trip:
     """Completed trip record used by the analytics layer."""
 
     __slots__ = ("vid", "trip_time", "free_flow_time", "route_length",
-                 "delay", "entry_wait")
+                 "delay", "entry_wait", "end_time")
 
     def __init__(self, vid, trip_time, free_flow_time, route_length,
                  entry_wait=0.0):
@@ -93,6 +138,7 @@ class Trip:
         self.route_length = route_length
         self.delay = trip_time - free_flow_time
         self.entry_wait = entry_wait    # queued at the boundary before spawn
+        self.end_time = None            # simulation time the trip ended
 
 
 class Simulation:
@@ -314,9 +360,10 @@ class Simulation:
                 if next_link is None:
                     route_len = sum(links[l].length for l in veh.route)
                     free_flow = route_len / params.v0
-                    self.trips.append(Trip(veh.vid, t + dt - veh.spawn_time,
-                                           free_flow, route_len,
-                                           veh.entry_wait))
+                    trip = Trip(veh.vid, t + dt - veh.spawn_time, free_flow,
+                                route_len, veh.entry_wait)
+                    trip.end_time = t + dt
+                    self.trips.append(trip)
                     veh.route_idx = len(veh.route)  # marks finished
                     self.link_departures[lid] += 1
                     self.completed += 1

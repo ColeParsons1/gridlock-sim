@@ -222,6 +222,36 @@ mean delay       : 73.1 s per trip
 ...
 ```
 
+`--green-ns` / `--green-ew` split the cycle unevenly. With that north/south
+heavy demand, the obvious move of giving north/south more green backfires,
+because trips from every side spread to random boundary exits and the
+east/west streets carry much of the load (20-minute runs, same demand):
+
+| N/S green | E/W green | throughput (veh/h) | mean delay (s) |
+|---|---|---|---|
+| 40 | 10 | 1485 | 223.7 |
+| 35 | 15 | 2280 | 179.3 |
+| 30 | 20 | 3291 | 108.2 |
+| 25 | 25 | 3747 | 73.1 |
+| 20 | 30 | 3780 | 80.0 |
+
+`--profile peak` reshapes demand over the run (0.5x at the start, 1.5x
+at mid-run, 0.5x at the end; `ramp` goes 0.25x to 1.75x; both average
+1x) and adds a per-5-minute table. Trip times keep rising after demand
+peaks, because the queues built at the peak take time to drain:
+
+```
+$ python3 -m gridlock --minutes 30 --profile peak --out ''
+...
+by 5-minute window (peak demand profile):
+  minutes     arrived  completed  veh/h   mean trip (s)
+      0-5         268        171    2052           88.1
+      5-10        388        332    3984          101.6
+     10-15        498        441    5292          110.5
+     15-20        506        457    5484          134.4
+     20-25        419        437    5244          160.0
+     25-30        288        375    4500          171.7
+```
 
 Push it to 1500+ on a 5x5 grid and entry queues start to grow — the grid
 saturates. Trip time and delay only count time inside the network, so the
@@ -327,8 +357,7 @@ work is hard-problem work on the emergent-flow engine:
   measurable capacity gain, not a demo.
 - Turning-movement-aware signals (protected left phases) and turn lanes,
   multi-lane links with lane changing (MOBIL).
-- Time-varying demand profiles (peak-hour build-up and decay), route
-  choice that reacts to congestion (dynamic user equilibrium), and CSV
+- Route choice that reacts to congestion (dynamic user equilibrium), and CSV
   export of link time series after the physics work above.
 
 ## License
