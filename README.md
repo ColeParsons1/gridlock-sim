@@ -72,7 +72,13 @@ How it is scored, with the measured values as of 2026-12-18:
           3.0                  1200               9.6               10.1               16.2     29
           4.0                   900               7.2                7.2               16.1     22
           6.0                   600               4.6                4.6               16.1     15
+
+  saturation flow: 1029 veh/h of green (discharge headway 3.50 s, start-up lost time 3.0 s)
   ```
+
+  The last line times 40 cars leaving a standing queue at green. At
+  1029 veh/h of green it is well below the ~1800 veh/h/lane of real
+  signalized lanes, which is the calibration gap below.
 - **Signal timing, measured** (5x5, 30 min, 1200 veh/h/side, all else
   fixed): green 15 s -> **3788 veh/h, 147.0 s mean delay**; green 25 s
   -> **4334 veh/h, 126.9 s**; green 45 s -> **4410 veh/h, 97.4 s**.
@@ -283,9 +289,10 @@ print(summarize(sim)["mean_delay_s"], sim.ledger())
 The physics fidelity is the center of gravity, so most of the remaining
 work is hard-problem work on the emergent-flow engine:
 
-- **Calibration against published IDM parameters** — vary `T`, `a`, `b`
-  and check capacity against real urban signalized-intersection
-  saturation flows (~1800 veh/h/lane/green-hour).
+- **Calibration against published IDM parameters** — `saturation_flow`
+  now measures queue discharge (1029 veh/h of green with the default
+  parameters, far under the real ~1800 veh/h/lane); find what holds it
+  down and calibrate `T`, `a`, `b` against real saturation flows.
 - **Stop-wave fidelity** — the measured stop waves (10-14 km/h) sit at
   the low end of empirical values; investigate whether the 0.5 s tick
   and the bumper-gap guard smear the wave, and whether a variable-order

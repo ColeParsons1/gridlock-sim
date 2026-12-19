@@ -5,7 +5,7 @@ import sys
 import time
 
 from .analysis import (format_diagram, format_waves, fundamental_diagram,
-                       shockwave_speeds)
+                       saturation_flow, shockwave_speeds)
 from .metrics import format_summary, summarize
 from .network import MIN_BLOCK, Network
 from .sim import DemandMatrix, Simulation
@@ -114,6 +114,9 @@ def main(argv=None):
         print("gridlock-sim shockwaves: 30-car platoon at a 150 s red light, "
               "900 m block\n")
         print(format_waves(rows_out))
+        flow, headway, lost = saturation_flow(dt=args.dt, cars=40)
+        print("\nsaturation flow: %.0f veh/h of green (discharge headway %.2f s, "
+              "start-up lost time %.1f s)" % (flow, headway, lost))
         return 0
     net = Network(cols, rows, block=args.block, ns_green=args.green,
                   ns_yellow=args.yellow, ew_green=args.green,

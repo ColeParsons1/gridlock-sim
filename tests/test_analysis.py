@@ -4,7 +4,7 @@ from contextlib import redirect_stdout
 
 from gridlock import cli
 from gridlock.analysis import (format_diagram, fundamental_diagram, peak,
-                               shockwave_speeds)
+                               saturation_flow, shockwave_speeds)
 
 
 class TestFundamentalDiagram(unittest.TestCase):
@@ -71,7 +71,25 @@ class TestShockwaves(unittest.TestCase):
             code = cli.main(["--waves"])
         self.assertEqual(code, 0)
         self.assertIn("LWR theory", out.getvalue())
-        self.assertEqual(len(out.getvalue().strip().splitlines()), 8)
+        self.assertEqual(len(out.getvalue().strip().splitlines()), 10)
+        self.assertIn("saturation flow:", out.getvalue())
+
+
+class TestSaturationFlow(unittest.TestCase):
+    def test_discharge_rate_is_measured(self):
+        flow, headway, lost = saturation_flow(cars=40)
+        self.assertAlmostEqual(flow, 3600.0 / headway)
+        self.assertTrue(800.0 < flow < 2400.0, flow)
+        self.assertTrue(0.0 <= lost < 10.0, lost)
+
+    def test_brisker_drivers_discharge_faster(self):
+        from gridlock.vehicles import IDMParams
+        slow = saturation_flow(IDMParams(a_max=0.7), cars=40)[0]
+        quick = saturation_flow(IDMParams(a_max=2.0), cars=40)[0]
+        self.assertGreater(quick, slow)
+
+    def test_rejects_queue_longer_than_block(self):
+        self.assertRaises(ValueError, saturation_flow, cars=80)
 
 
 if __name__ == "__main__":

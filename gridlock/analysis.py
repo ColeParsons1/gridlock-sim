@@ -141,3 +141,49 @@ def format_waves(rows):
                         r["lwr_stop_wave_kmh"], r["start_wave_kmh"],
                         r["queue_cars"]))
     return "\n".join(lines)
+
+
+def saturation_flow(idm=None, cars=25, skip=4, dt=0.5):
+    """Queue-discharge rate at a green light, in vehicles per hour of green.
+
+    ``cars`` stand queued at a red light; when it turns green we time each
+    stop-line crossing and, skipping the first ``skip`` cars (start-up lost
+    time), convert the mean crossing headway into a flow.  Real urban
+    signalized lanes discharge at roughly 1800 veh/h of green.
+    Returns ``(flow_vph, mean_headway_s, lost_time_s)``.
+    """
+    red = 400.0
+    net = Network(3, 2, block=400.0, ns_green=red - 3.0, ns_yellow=3.0,
+                  ew_green=300.0, ew_yellow=3.0)
+    sim = Simulation(net, demand=None, dt=dt, duration=red + 200.0,
+                     record_interval=1e9, idm=idm)
+    lid = net.entry_links_by_side["W"][0]
+    exit_node = net.links[lid].to_node.nid + 1
+    vehicles = []
+    if cars * (sim.params.length + sim.params.s0) > 380.0:
+        raise ValueError("at most %d cars fit the queue"
+                         % int(380.0 / (sim.params.length + sim.params.s0)))
+    while len(vehicles) < cars:
+        lst = [v for v in sim.vehicles if v.link == lid]
+        if not lst or min(v.pos for v in lst) > sim._entry_room + 0.5:
+            vehicles.append(sim.spawn_vehicle(lid, exit_node=exit_node))
+        sim.step()
+    if sim.t >= red:
+        raise ValueError("queue did not form before the green; use fewer cars")
+    while sim.t < red:
+        sim.step()
+    crossings = []
+    crossed = set()
+    while sim.t < sim.duration and len(crossings) < cars:
+        sim.step()
+        for v in vehicles:
+            if v.vid not in crossed and (v.link != lid or v.finished):
+                crossed.add(v.vid)
+                crossings.append(sim.t)
+    if len(crossings) < skip + 3:
+        raise ValueError("too few vehicles discharged to measure")
+    crossings.sort()
+    tail = crossings[skip:]
+    headway = (tail[-1] - tail[0]) / (len(tail) - 1)
+    lost = crossings[skip] - red - skip * headway
+    return 3600.0 / headway, headway, lost
