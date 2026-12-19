@@ -31,7 +31,28 @@ How it is scored, with the measured values as of 2026-12-18:
 
   The classic shape: flow rises, peaks at **4334 veh/h at ~22 veh/km**,
   then falls ~13% as the grid congests toward jam density (~154 veh/km on
-  a link).
+  a link). Reproduce the table exactly with `--sweep` (the library default
+  yellow is 5 s; the CLI default is 4 s):
+
+  ```
+  $ python3 -m gridlock --sweep 200,600,1000,1200,1600,2000 --yellow 5
+  gridlock-sim fundamental diagram: 5x5 grid, 30 simulated minutes per point, seed 1
+
+  demand/side  flow (veh/h)  density (veh/km)  queued at end
+  -----------  ------------  ----------------  -------------
+          200           776               1.9              0
+          600          2244               6.0              1
+         1000          3730              12.5              0
+         1200          4334              22.3              1   <- peak
+         1600          4052              36.3            667
+         2000          3774              46.0           1574
+
+  6 runs in 19.8 s wall time
+  ```
+
+  `tests/test_analysis.py` freezes the shape on a faster 4x4, 10-minute
+  sweep: density rises monotonically, flow peaks at an interior demand
+  and falls more than 5% beyond it.
 - **Shockwaves, measured**: on a saturated link the stop wave (cars
   braking into a standing queue, 20-40-car chains) propagates upstream
   at **10-14 km/h**, and the queue-discharge (start-up) wave at green
@@ -99,6 +120,9 @@ a given seed.
     `spawned = active + completed`
   - per-link vehicle-seconds and departures computed from the
     post-transfer state each tick
+- **Fundamental-diagram sweep** (`gridlock/analysis.py`, `--sweep`):
+  one run per demand level, network flow vs. density table with the
+  capacity peak marked
 - **Metrics** (`gridlock/metrics.py`): throughput, mean/median/p95 trip
   time, mean delay vs. free flow, mean/max entry wait (time an arrival
   spent queued at the boundary before it could enter, including arrivals
@@ -244,10 +268,9 @@ print(summarize(sim)["mean_delay_s"], sim.ledger())
 The physics fidelity is the center of gravity, so most of the remaining
 work is hard-problem work on the emergent-flow engine:
 
-- **Freeze the fundamental diagram into the test suite** — a regression
-  test sweeping demand and asserting the rise-and-fall shape, peak-flow
-  location and the 10-20 km/h shockwave band, so car-following or
-  signal changes can't silently break the physics.
+- **Freeze the shockwave band into the test suite** — the fundamental
+  diagram's rise-and-fall shape is now a regression test; the 10-20 km/h
+  stop and start wave speeds still come from one-off scripts.
 - **Calibration against published IDM parameters** — vary `T`, `a`, `b`
   and check capacity against real urban signalized-intersection
   saturation flows (~1800 veh/h/lane/green-hour).

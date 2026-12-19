@@ -28,6 +28,8 @@ class TestCliValidation(unittest.TestCase):
         self.assert_usage_error(["--offset", "-2"], "--offset must be")
         self.assert_usage_error(["--grid", "1x5"], "at least 2x2")
         self.assert_usage_error(["--grid", "five"], "grid must look like 5x5")
+        self.assert_usage_error(["--sweep", "200,abc"], "comma-separated")
+        self.assert_usage_error(["--sweep", "-1"], "demands >= 0")
 
     def test_short_run_prints_summary(self):
         out = io.StringIO()

@@ -4,6 +4,7 @@ import argparse
 import sys
 import time
 
+from .analysis import format_diagram, fundamental_diagram
 from .metrics import format_summary, summarize
 from .network import MIN_BLOCK, Network
 from .sim import DemandMatrix, Simulation
@@ -45,9 +46,28 @@ def build_parser():
     p.add_argument("--dt", type=float, default=0.5, help="tick in seconds")
     p.add_argument("--record", type=float, default=2.0,
                    help="seconds between replay frames (default 2)")
+    p.add_argument("--sweep", metavar="D1,D2,...",
+                   help="instead of one run, sweep these per-side demands and "
+                        "print the fundamental diagram (flow vs density)")
     p.add_argument("--out", default="viewer.html",
                    help="replay HTML path (default viewer.html; '' to skip)")
     return p
+
+
+def run_sweep(args):
+    cols, rows = args.grid
+    print("gridlock-sim fundamental diagram: %dx%d grid, %g simulated minutes "
+          "per point, seed %d\n" % (cols, rows, args.minutes, args.seed))
+    started = time.time()
+    rows_out = fundamental_diagram(
+        args.sweep, cols=cols, rows=rows, minutes=args.minutes, seed=args.seed,
+        net_kw=dict(block=args.block, ns_green=args.green, ns_yellow=args.yellow,
+                    ew_green=args.green, ew_yellow=args.yellow,
+                    offset_step=args.offset),
+        dt=args.dt, route_choice=args.routes)
+    print(format_diagram(rows_out))
+    print("\n%d runs in %.1f s wall time" % (len(rows_out), time.time() - started))
+    return 0
 
 
 def validate(parser, args):
@@ -68,6 +88,13 @@ def validate(parser, args):
     for ok, message in checks:
         if not ok:
             parser.error(message)
+    if args.sweep is not None:
+        try:
+            args.sweep = [float(x) for x in args.sweep.split(",") if x.strip()]
+        except ValueError:
+            parser.error("--sweep must be comma-separated numbers, e.g. 200,600,1000")
+        if not args.sweep or min(args.sweep) < 0:
+            parser.error("--sweep needs one or more demands >= 0")
 
 
 def main(argv=None):
@@ -75,6 +102,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     validate(parser, args)
     cols, rows = args.grid
+    if args.sweep is not None:
+        return run_sweep(args)
     net = Network(cols, rows, block=args.block, ns_green=args.green,
                   ns_yellow=args.yellow, ew_green=args.green,
                   ew_yellow=args.yellow, offset_step=args.offset)
