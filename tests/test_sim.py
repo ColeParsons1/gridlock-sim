@@ -117,6 +117,24 @@ class TestSimulation(unittest.TestCase):
         self.assertRaises(ValueError, Simulation, Network(3, 3),
                           route_choice="scenic")
 
+    def test_ring_gridlock_is_detected(self):
+        from gridlock.metrics import format_summary, summarize
+        net = Network(2, 2)
+        sim = Simulation(net, DemandMatrix({s: 3000.0 for s in "NSEW"}),
+                         seed=1, duration=600.0)
+        sim.run()
+        self.assertIsNotNone(sim.gridlock_at)
+        self.assertGreaterEqual(sim.longest_standstill_s, sim.gridlock_after)
+        summ = summarize(sim)
+        self.assertEqual(summ["gridlock_at_s"], round(sim.gridlock_at, 1))
+        self.assertIn("GRIDLOCK", format_summary(summ, net))
+
+    def test_flowing_network_is_not_gridlocked(self):
+        from gridlock.metrics import format_summary, summarize
+        self.assertIsNone(self.sim.gridlock_at)
+        self.assertLess(self.sim.longest_standstill_s, 10.0)
+        self.assertNotIn("GRIDLOCK", format_summary(summarize(self.sim), self.net))
+
     def test_determinism(self):
         def run(seed):
             s = Simulation(Network(3, 3), DemandMatrix(), seed=seed,

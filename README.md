@@ -270,6 +270,28 @@ entry wait       : mean 175.5 s, max 542.0 s (queued at the boundary)
 ...
 ```
 
+### Gridlock detection
+
+If vehicles are in the network but none moves or leaves for 120 s
+straight, the run is flagged as gridlocked; the summary gains a GRIDLOCK
+line (and the viewer a "Gridlock from" row). A 2x2 grid flooded from
+every side locks up in the classic ring pattern: each corner street fills
+with cars waiting to turn into the next full street.
+
+```
+$ python3 -m gridlock --grid 2x2 --demand 3000 --minutes 30 --out ''
+...
+vehicles         : 5976 arrived, 145 spawned, 5 completed, 140 still driving, 5831 waiting to enter
+...
+GRIDLOCK         : no vehicle moved or left for 1402 s straight, first frozen from t=398 s
+hottest links    :
+  link   1  (0,0)->(0,1)  146.7 veh/km  heat 1.00
+  link   6  (1,1)->(0,1)  145.9 veh/km  heat 1.00
+  link   7  (1,1)->(1,0)  145.9 veh/km  heat 1.00
+  link   0  (0,0)->(1,0)  145.6 veh/km  heat 1.00
+  link   5  (0,1)->(0,0)  139.7 veh/km  heat 0.98
+```
+
 ### Route choice
 
 By default every car between the same entry and exit follows the one BFS

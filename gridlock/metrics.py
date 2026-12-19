@@ -134,6 +134,9 @@ def summarize(sim):
         "mean_entry_wait_s": round(sum(all_waits) / len(all_waits), 1)
         if all_waits else 0.0,
         "max_entry_wait_s": round(max(all_waits), 1) if all_waits else 0.0,
+        "longest_standstill_s": round(sim.longest_standstill_s, 1),
+        "gridlock_at_s": (None if sim.gridlock_at is None
+                          else round(sim.gridlock_at, 1)),
         "hottest_links": [{"lid": h["lid"], "density": round(h["density"], 1),
                            "heat": round(h["heat"], 3)} for h in hottest],
     }
@@ -156,6 +159,12 @@ def format_summary(summary, network):
         "mean delay       : %.1f s per trip" % summary["mean_delay_s"],
         "entry wait       : mean %.1f s, max %.1f s (queued at the boundary)"
         % (summary["mean_entry_wait_s"], summary["max_entry_wait_s"]),
+    ]
+    if summary.get("gridlock_at_s") is not None:
+        lines.append("GRIDLOCK         : no vehicle moved or left for %.0f s "
+                     "straight, first frozen from t=%.0f s"
+                     % (summary["longest_standstill_s"], summary["gridlock_at_s"]))
+    lines += [
         "hottest links    :",
     ]
     for h in summary["hottest_links"]:

@@ -179,6 +179,11 @@ class Simulation:
         self.completed = 0
         self.queued_peak = 0
         self.active_peak = 0
+        # a network-wide standstill this long counts as gridlock
+        self.gridlock_after = 120.0
+        self.standstill_s = 0.0
+        self.longest_standstill_s = 0.0
+        self.gridlock_at = None   # time the first gridlock began
 
         self.arrivals = (demand.sample_arrivals(network, self.rng,
                                                self.duration)
@@ -351,6 +356,8 @@ class Simulation:
                 veh._a = a if a > a_floor else a_floor
 
         # 4. integration + collision guard ----------------------------
+        moved = 0.0
+        completed_before = self.completed
         for lid, lst in enumerate(by_link):
             stop_line = links[lid].length
             for idx, veh in enumerate(lst):
@@ -369,6 +376,7 @@ class Simulation:
                 move = new_pos - veh.pos
                 if move > 0.0:
                     veh.distance += move
+                    moved += move
                 veh.pos = new_pos
                 veh._a = 0.0
 
@@ -407,6 +415,16 @@ class Simulation:
                          if v.route_idx < len(v.route)]
         if len(self.vehicles) > self.active_peak:
             self.active_peak = len(self.vehicles)
+
+        # gridlock watch: vehicles in the network yet nobody moved or left
+        if self.vehicles and moved < 1e-6 and self.completed == completed_before:
+            self.standstill_s += dt
+            if self.standstill_s > self.longest_standstill_s:
+                self.longest_standstill_s = self.standstill_s
+            if self.gridlock_at is None and self.standstill_s >= self.gridlock_after:
+                self.gridlock_at = t + dt - self.standstill_s
+        else:
+            self.standstill_s = 0.0
 
         # 6. stats (from the post-transfer state) ----------------------
         lvs = self.link_vehicle_seconds

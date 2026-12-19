@@ -155,6 +155,8 @@ const rows = [
   ['p95 trip time', S.p95_trip_s + ' s'], ['Mean delay', S.mean_delay_s + ' s'],
   ['Mean entry wait', S.mean_entry_wait_s + ' s'],
   ['Peak vehicles in network', S.active_peak], ['Peak entry queue', S.queued_peak]];
+if (S.gridlock_at_s !== null && S.gridlock_at_s !== undefined)
+  rows.push(['Gridlock from', 't = ' + S.gridlock_at_s + ' s (' + S.longest_standstill_s + ' s frozen)']);
 document.getElementById('summary').innerHTML =
   rows.map(r => '<tr><td>' + r[0] + '</td><td>' + r[1] + '</td></tr>').join('');
 
