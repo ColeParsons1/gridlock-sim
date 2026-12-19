@@ -205,6 +205,31 @@ class Network:
         self._route_cache[key] = route
         return route
 
+    def random_route_links(self, from_node, to_node, rng):
+        """A uniformly random shortest path, as a list of link ids.
+
+        On a grid every shortest path is a monotone staircase: some number
+        of east/west steps and some number of north/south steps in any
+        order.  Shuffling that multiset of steps picks each distinct path
+        with equal probability, which spreads OD flows across parallel
+        streets instead of piling them onto one BFS path.
+        """
+        a, b = self.nodes[from_node], self.nodes[to_node]
+        di, dj = b.i - a.i, b.j - a.j
+        steps = ([(1 if di > 0 else -1, 0)] * abs(di)
+                 + [(0, 1 if dj > 0 else -1)] * abs(dj))
+        rng.shuffle(steps)
+        route = []
+        cur = a
+        for dx, dy in steps:
+            nxt = self._node_grid[(cur.i + dx, cur.j + dy)]
+            for lid in cur.links_out:
+                if self.links[lid].to_node is nxt:
+                    route.append(lid)
+                    break
+            cur = nxt
+        return route
+
     # ------------------------------------------------------------------
     # geometry helpers
 

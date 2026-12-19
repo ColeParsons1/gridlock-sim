@@ -82,6 +82,7 @@ a given seed.
     N/S green -> N/S yellow -> E/W green -> E/W yellow, with a per-node
     offset (`offset_step * (i + j)`) for green waves
   - entry links on all four sides, boundary exits, deterministic BFS routing
+    or a uniformly random shortest path per car (`--routes random`)
 - **Vehicles** (`gridlock/vehicles.py`)
   - IDM acceleration `a = a_max [1 - (v/v0)^4 - (s*/s)^2]` with desired
     speed 13.9 m/s (50 km/h), 1.5 s headway, 2 m standstill gap, 5 m cars
@@ -165,6 +166,27 @@ vehicles         : 1636 arrived, 474 spawned, 232 completed, 242 still driving, 
 peak in network  : 251 vehicles (peak entry queue 1162)
 ...
 entry wait       : mean 174.3 s, max 542.0 s (queued at the boundary)
+...
+```
+
+### Route choice
+
+By default every car between the same entry and exit follows the one BFS
+shortest path, which piles traffic onto a few streets. `--routes random`
+gives each car a uniformly random shortest path instead (the arrival
+schedule is unchanged, routes draw from their own RNG stream). On the
+default 20-minute run that halves the hottest link's density and cuts
+mean delay from 79.1 s to 66.7 s:
+
+```
+$ python3 -m gridlock --grid 5x5 --minutes 20 --routes random --out ''
+...
+throughput       : 4251.0 veh/h
+trip time        : mean 104.5 s, median 101.0 s, p95 188.5 s
+mean delay       : 66.7 s per trip
+entry wait       : mean 0.8 s, max 12.0 s (queued at the boundary)
+hottest links    :
+  link  28  (4,1)->(3,1)   36.9 veh/km  heat 0.26
 ...
 ```
 

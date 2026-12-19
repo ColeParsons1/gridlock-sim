@@ -60,6 +60,24 @@ class TestNetwork(unittest.TestCase):
                     cur = net.links[lid].to_node.nid
                 self.assertEqual(cur, b)
 
+    def test_random_routes_are_shortest_and_cover_all_paths(self):
+        import random
+        net = Network(4, 4)
+        rng = random.Random(0)
+        a, b = net._node_grid[(0, 0)].nid, net._node_grid[(2, 2)].nid
+        seen = set()
+        for _ in range(300):
+            route = net.random_route_links(a, b, rng)
+            self.assertEqual(len(route), 4)
+            cur = a
+            for lid in route:
+                self.assertEqual(net.links[lid].from_node.nid, cur)
+                cur = net.links[lid].to_node.nid
+            self.assertEqual(cur, b)
+            seen.add(tuple(route))
+        self.assertEqual(len(seen), 6)  # C(4, 2) staircases
+        self.assertEqual(net.random_route_links(a, a, rng), [])
+
 
 if __name__ == "__main__":
     unittest.main()

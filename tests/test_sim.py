@@ -99,6 +99,24 @@ class TestSimulation(unittest.TestCase):
         light = summarize(self.sim)
         self.assertLess(light["mean_entry_wait_s"], summ["mean_entry_wait_s"])
 
+    def test_random_routes_spread_load_without_changing_demand(self):
+        from gridlock.metrics import summarize
+        def run(choice):
+            sim = Simulation(Network(5, 5), DemandMatrix({s: 1200.0 for s in "NSEW"}),
+                             seed=1, duration=600.0, route_choice=choice)
+            sim.run()
+            return sim, summarize(sim)
+        fixed, fs = run("fixed")
+        rand, rs = run("random")
+        self.assertEqual(fixed.arrivals, rand.arrivals)
+        self.assertLess(rs["hottest_links"][0]["density"],
+                        fs["hottest_links"][0]["density"])
+        self.assertLess(rs["mean_delay_s"], fs["mean_delay_s"])
+        again, ags = run("random")
+        self.assertEqual(ags, rs)
+        self.assertRaises(ValueError, Simulation, Network(3, 3),
+                          route_choice="scenic")
+
     def test_determinism(self):
         def run(seed):
             s = Simulation(Network(3, 3), DemandMatrix(), seed=seed,

@@ -39,6 +39,9 @@ def build_parser():
                    help="yellow seconds per axis (default 4)")
     p.add_argument("--offset", type=float, default=0.0,
                    help="signal offset step per (i+j) for green waves, seconds")
+    p.add_argument("--routes", choices=("fixed", "random"), default="fixed",
+                   help="one BFS shortest path per OD pair (fixed) or a random "
+                        "shortest path per car (random)")
     p.add_argument("--dt", type=float, default=0.5, help="tick in seconds")
     p.add_argument("--record", type=float, default=2.0,
                    help="seconds between replay frames (default 2)")
@@ -78,7 +81,7 @@ def main(argv=None):
     demand = DemandMatrix({side: args.demand for side in "NSEW"})
     sim = Simulation(net, demand, seed=args.seed, dt=args.dt,
                      duration=args.minutes * 60.0,
-                     record_interval=args.record)
+                     record_interval=args.record, route_choice=args.routes)
     print("gridlock-sim: %dx%d grid, %d links, %.0f veh/h demand, seed %d"
           % (cols, rows, len(net.links), demand.total(), args.seed))
     started = time.time()

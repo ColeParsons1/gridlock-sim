@@ -35,6 +35,8 @@ SIDES = ("E", "N", "S", "W")
 PHASE_CODES = {"ns_green": "G", "ns_yellow": "Y", "ew_green": "g",
                "ew_yellow": "y"}
 
+ROUTE_CHOICES = ("fixed", "random")
+
 LANE_OFFSET = 3.0  # meters to the right of the street centerline
 
 
@@ -98,9 +100,16 @@ class Simulation:
 
     def __init__(self, network, demand=None, seed=1, dt=0.5,
                  duration=1800.0, record_interval=4.0, idm=None,
-                 track_min_gap=False):
+                 track_min_gap=False, route_choice="fixed"):
         if dt <= 0 or duration <= 0 or record_interval <= 0:
             raise ValueError("dt, duration and record_interval must be positive")
+        if route_choice not in ROUTE_CHOICES:
+            raise ValueError("route_choice must be one of %s"
+                             % ", ".join(ROUTE_CHOICES))
+        self.route_choice = route_choice
+        # routes draw from their own stream so switching route choice
+        # leaves the arrival schedule and exit draws untouched
+        self.route_rng = random.Random("routes-%d" % seed)
         self.network = network
         self.demand = demand
         self.dt = float(dt)
@@ -139,14 +148,20 @@ class Simulation:
     def _spawn_vehicle(self, lid, exit_node=None, speed=0.0):
         """Create a vehicle at the start of entry link ``lid``.
 
-        The route is the entry link itself followed by the shortest path
-        from its downstream node to a randomly drawn boundary exit.
+        The route is the entry link itself followed by a shortest path
+        from its downstream node to a randomly drawn boundary exit: the
+        one fixed BFS path (``route_choice="fixed"``) or a uniformly random
+        one of all shortest paths (``"random"``).
         """
         link = self.network.links[lid]
         if exit_node is None:
             exit_node = self._draw_exit_node(link.from_node.nid)
-        route = [lid] + list(self.network.route_links(link.to_node.nid,
-                                                      exit_node))
+        if self.route_choice == "random":
+            tail = self.network.random_route_links(link.to_node.nid,
+                                                   exit_node, self.route_rng)
+        else:
+            tail = self.network.route_links(link.to_node.nid, exit_node)
+        route = [lid] + list(tail)
         veh = Vehicle(self._next_vid, route, lid, 0.0, float(speed), self.t)
         self._next_vid += 1
         self.vehicles.append(veh)
