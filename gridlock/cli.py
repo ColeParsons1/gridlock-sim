@@ -11,6 +11,7 @@ from .metrics import (format_summary, format_windows, summarize, windows,
                       write_link_csv)
 from .network import MIN_BLOCK, Network
 from .sim import PROFILES, DemandMatrix, Simulation
+from .vehicles import IDMParams
 from .viewer import write_viewer
 
 
@@ -88,6 +89,14 @@ def build_parser():
     p.add_argument("--routes", choices=("fixed", "random"), default="fixed",
                    help="one BFS shortest path per OD pair (fixed) or a random "
                         "shortest path per car (random)")
+    p.add_argument("--headway", type=float, default=1.5,
+                   help="IDM desired time headway T in seconds (default 1.5)")
+    p.add_argument("--accel", type=float, default=1.0,
+                   help="IDM maximum acceleration a in m/s^2 (default 1.0)")
+    p.add_argument("--decel", type=float, default=1.5,
+                   help="IDM comfortable deceleration b in m/s^2 (default 1.5)")
+    p.add_argument("--speed", type=float,
+                   help="desired speed in km/h (default 50, i.e. 13.9 m/s)")
     p.add_argument("--dt", type=float, default=0.5, help="tick in seconds")
     p.add_argument("--record", type=float, default=2.0,
                    help="seconds between replay frames (default 2)")
@@ -108,6 +117,13 @@ def build_parser():
     return p
 
 
+def driver(args):
+    """IDM parameters from the driver options."""
+    v0 = IDMParams().v0 if args.speed is None else args.speed / 3.6
+    return IDMParams(v0=v0, T=args.headway, a_max=args.accel,
+                     b_comfort=args.decel)
+
+
 def greens(args):
     """(north/south, east/west) green seconds after per-axis overrides."""
     return (args.green if args.green_ns is None else args.green_ns,
@@ -126,7 +142,7 @@ def run_sweep(args):
                     ew_green=ew, ew_yellow=args.yellow,
                     offset_step=args.offset, control=args.control,
                     min_green=args.min_green, max_green=args.max_green),
-        dt=args.dt, route_choice=args.routes)
+        dt=args.dt, route_choice=args.routes, idm=driver(args))
     print(format_diagram(rows_out))
     print("\n%d runs in %.1f s wall time" % (len(rows_out), time.time() - started))
     return 0
@@ -147,6 +163,11 @@ def validate(parser, args):
          "--dt must be between 0.05 and 1.0 s (IDM integration step)"),
         (args.record >= args.dt,
          "--record must be at least one tick (--dt %g s)" % args.dt),
+        (0.3 <= args.headway <= 4.0, "--headway must be 0.3-4.0 s"),
+        (0.2 <= args.accel <= 5.0 and 0.5 <= args.decel <= 6.0,
+         "--accel must be 0.2-5.0 and --decel 0.5-6.0 m/s^2"),
+        (args.speed is None or 10.0 <= args.speed <= 130.0,
+         "--speed must be 10-130 km/h"),
         (0 < args.min_green <= args.max_green,
          "--min-green must be positive and no more than --max-green"),
     ]
@@ -170,12 +191,14 @@ def main(argv=None):
     if args.sweep is not None:
         return run_sweep(args)
     if args.waves:
-        rows_out = [(h, shockwave_speeds(headway=h, dt=args.dt))
+        rows_out = [(h, shockwave_speeds(headway=h, dt=args.dt,
+                                         idm=driver(args)))
                     for h in (2.5, 3.0, 4.0, 6.0)]
         print("gridlock-sim shockwaves: 30-car platoon at a 150 s red light, "
               "900 m block\n")
         print(format_waves(rows_out))
-        flow, headway, lost = saturation_flow(dt=args.dt, cars=40)
+        flow, headway, lost = saturation_flow(driver(args), dt=args.dt,
+                                              cars=40)
         print("\nsaturation flow: %.0f veh/h of green (discharge headway %.2f s, "
               "start-up lost time %.1f s)" % (flow, headway, lost))
         return 0
@@ -190,7 +213,8 @@ def main(argv=None):
                           profile=args.profile)
     sim = Simulation(net, demand, seed=args.seed, dt=args.dt,
                      duration=args.minutes * 60.0,
-                     record_interval=args.record, route_choice=args.routes)
+                     record_interval=args.record, route_choice=args.routes,
+                     idm=driver(args))
     print("gridlock-sim: %dx%d grid, %d links, %.0f veh/h demand, seed %d"
           % (cols, rows, len(net.links), demand.total(), args.seed))
     if args.control == "maxpressure":

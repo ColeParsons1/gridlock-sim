@@ -79,7 +79,8 @@ def _slope(points):
     return sxy / sxx
 
 
-def shockwave_speeds(headway=2.5, cars=30, red=150.0, block=900.0, dt=0.5):
+def shockwave_speeds(headway=2.5, cars=30, red=150.0, block=900.0, dt=0.5,
+                     idm=None):
     """Measure the stop wave and the start (queue-discharge) wave in km/h.
 
     A platoon of ``cars`` arrives at free speed, one every ``headway``
@@ -92,7 +93,7 @@ def shockwave_speeds(headway=2.5, cars=30, red=150.0, block=900.0, dt=0.5):
     net = Network(3, 2, block=block, ns_green=red - 3.0, ns_yellow=3.0,
                   ew_green=200.0, ew_yellow=3.0)
     sim = Simulation(net, demand=None, dt=dt, duration=red + 240.0,
-                     record_interval=1e9)
+                     record_interval=1e9, idm=idm)
     lid = net.entry_links_by_side["W"][0]
     # carry on through the signal to the next boundary node eastward
     exit_node = net.links[lid].to_node.nid + 1

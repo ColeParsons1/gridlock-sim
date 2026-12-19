@@ -81,8 +81,15 @@ How it is scored, with the measured values as of 2026-12-18:
   rear car was under 7 m in as a red light and braked. Cars now follow
   that rear car across the intersection, which also removed the
   tick-size dependence (1427 veh/h at `--dt 0.1`). The rest of the gap
-  to the ~1800 veh/h/lane of real lanes is IDM calibration: `T=1.0`
-  gives 1775 veh/h, `T=1.0, a=1.5` gives 1895.
+  to the ~1800 veh/h/lane of real lanes is IDM calibration, which the
+  driver options expose: `--headway 1.0 --accel 1.5` discharges at
+  1895 veh/h of green, and on the default 20-minute run cuts mean delay
+  from 69.9 s to 44.0 s (4338 veh/h).
+
+  ```
+  $ python3 -m gridlock --waves --headway 1.0 --accel 1.5 | tail -1
+  saturation flow: 1895 veh/h of green (discharge headway 1.90 s, start-up lost time 4.4 s)
+  ```
 - **Signal timing, measured** (5x5, 30 min, 1200 veh/h/side, all else
   fixed, `--yellow 5`): green 15 s -> **3838 veh/h, 147.3 s mean delay**;
   green 25 s -> **4496 veh/h, 87.7 s**; green 45 s -> **4424 veh/h,
@@ -208,6 +215,7 @@ python3 -m gridlock --grid 8x6 --demand 1500 --seed 4  # bigger city, heavier de
 python3 -m gridlock --offset -8.6 --out wave.html      # eastbound/southbound green wave
 python3 -m gridlock --green 35 --yellow 4 --record 1   # longer greens, finer replay
 python3 -m gridlock --green-ns 30 --green-ew 20   # unequal split of the cycle
+python3 -m gridlock --headway 1.0 --accel 1.5     # brisker IDM drivers (also --decel, --speed)
 python3 -m gridlock --help
 ```
 
@@ -451,9 +459,9 @@ The physics fidelity is the center of gravity, so most of the remaining
 work is hard-problem work on the emergent-flow engine:
 
 - **Calibration against published IDM parameters** — `saturation_flow`
-  measures queue discharge (1432 veh/h of green with the default
-  parameters, under the real ~1800 veh/h/lane); pick defaults for `T`,
-  `a`, `b` against published urban saturation flows.
+  measures queue discharge (1432 veh/h of green with the defaults, 1895
+  with `--headway 1.0 --accel 1.5`); choose new defaults against published
+  urban saturation flows and re-measure the scoreboard with them.
 - **Stop-wave fidelity** — the measured stop waves (10-14 km/h) sit at
   the low end of empirical values; investigate whether the 0.5 s tick
   and the bumper-gap guard smear the wave, and whether a variable-order

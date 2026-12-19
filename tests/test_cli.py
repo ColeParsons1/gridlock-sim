@@ -34,6 +34,9 @@ class TestCliValidation(unittest.TestCase):
         self.assert_usage_error(["--sides", "N=fast"], "not a number")
         self.assert_usage_error(["--green-ns", "0"], "--green-ns and --green-ew")
         self.assert_usage_error(["--min-green", "70"], "--min-green must be")
+        self.assert_usage_error(["--headway", "0"], "--headway must be")
+        self.assert_usage_error(["--accel", "9"], "--accel must be")
+        self.assert_usage_error(["--speed", "500"], "--speed must be")
         self.assert_usage_error(["--sweep", "-1"], "demands >= 0")
 
     def test_short_run_prints_summary(self):
@@ -95,6 +98,20 @@ class TestCliValidation(unittest.TestCase):
         self.assertEqual(len(report["windows"]), 2)
         self.assertEqual(sum(w["completed"] for w in report["windows"]),
                          summ["completed"])
+
+    def test_driver_options(self):
+        args = cli.build_parser().parse_args([])
+        p = cli.driver(args)
+        self.assertEqual((p.v0, p.T, p.a_max, p.b_comfort), (13.9, 1.5, 1.0, 1.5))
+        args = cli.build_parser().parse_args(["--headway", "1.0", "--accel",
+                                              "1.5", "--speed", "36"])
+        p = cli.driver(args)
+        self.assertEqual((p.T, p.a_max), (1.0, 1.5))
+        self.assertAlmostEqual(p.v0, 10.0)
+        out = io.StringIO()
+        with redirect_stdout(out):
+            cli.main(["--waves", "--headway", "1.0", "--accel", "1.5"])
+        self.assertIn("saturation flow: 1895 veh/h", out.getvalue())
 
     def test_library_rejects_bad_values(self):
         self.assertRaises(ValueError, Network, 3, 3, block=10.0)
