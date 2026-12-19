@@ -99,7 +99,8 @@ How it is scored, with the measured values as of 2026-12-18:
   signal phase sequence/period/offsets, BFS route validity, minimum
   headway always greater than a car length, the no-lost-vehicles
   ledger, red lights holding cars, determinism per seed, metrics and
-  viewer payload — 18 tests, ~3 s.
+  viewer payload, plus the regressions listed under Tests — 62 tests,
+  ~15 s.
 - **Scale and speed**: 5x5 grids, thousands of vehicles, 30-minute
   simulated days — the default 20-minute 5x5 run (1,566 vehicles) plays
   back at **~630 simulated seconds per second** (2,400 ticks in 1.9 s);
@@ -111,7 +112,7 @@ How it is scored, with the measured values as of 2026-12-18:
 The scoreboard is fully runnable:
 
 ```sh
-python3 -m unittest discover -s tests -v    # 18 tests — see "Tests"
+python3 -m unittest discover -s tests -v    # 62 tests — see "Tests"
 python3 -m gridlock --grid 5x5 --minutes 20
 ```
 
@@ -424,7 +425,7 @@ intersection are the signal heads for the N/S and E/W approaches.
 ```
 $ python3 -m unittest discover -s tests -v
 ...
-Ran 18 tests in 3.0s
+Ran 62 tests in 14.9s
 
 OK
 ```
@@ -434,10 +435,16 @@ in the running simulation), the signal phase sequence/period/durations and
 offsets, BFS route validity, minimum headway always greater than a car
 length, the no-lost-vehicles ledger, per-link stats counting vehicles that
 just changed links, red lights holding cars, determinism for a seed, metric
-helpers, and the viewer payload (parseable JSON, < 5 MB). The
-fundamental-diagram, shockwave and signal-timing measurements above were
-taken with one-off sweep scripts over the same `Simulation` API; freezing
-them into regression tests is first on the roadmap.
+helpers, and the viewer payload (parseable JSON, < 5 MB). Regression
+tests also freeze the physics: the fundamental diagram's rise, interior
+peak and fall; stop waves within 10% of LWR theory and start waves in
+10-20 km/h; saturation flow above 1350 veh/h and independent of the tick
+(the old intersection-braking bug); a green-wave offset cutting stops for
+its direction only; and ring gridlock being detected. Further tests cover
+entry-queue waits, random shortest-path routing, demand profiles and
+5-minute windows, max-pressure signals, the exact fast IDM path, 2-wide
+grids, CSV/JSON export, viewer controls and the link inspector, and CLI
+validation.
 
 ## Library use
 

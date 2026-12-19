@@ -59,6 +59,19 @@ class TestMetricsAndViewer(unittest.TestCase):
                                                link.to_node.i, link.to_node.j])
         self.assertIn('id="inspect"', html)
 
+    def test_format_summary_lines(self):
+        from gridlock.metrics import format_summary
+        net = Network(3, 3)
+        sim = Simulation(net, DemandMatrix(), seed=2, duration=180.0)
+        sim.run()
+        summ = summarize(sim)
+        text = format_summary(summ, net)
+        self.assertIn("throughput       : %.1f veh/h" % summ["throughput_vph"], text)
+        self.assertIn("stops per trip", text)
+        self.assertEqual(text.count("\n  link "), 5)
+        self.assertNotIn("GRIDLOCK", text)
+        self.assertEqual(percentile([7.0], 95), 7.0)
+
     def test_link_csv_matches_frames(self):
         import csv
         from gridlock.metrics import write_link_csv

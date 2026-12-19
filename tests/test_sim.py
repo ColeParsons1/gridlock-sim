@@ -154,6 +154,20 @@ class TestSimulation(unittest.TestCase):
             self.assertGreaterEqual(tr.stops, 0)
         self.assertGreater(sum(tr.stops for tr in self.sim.trips), 0)
 
+    def test_two_wide_grids_route_and_finish(self):
+        # on 2xN grids an entry link can end at a boundary exit, so some
+        # routes are just the entry link; those cars must still finish
+        for cols, rows in ((2, 2), (2, 5), (6, 2)):
+            net = Network(cols, rows)
+            sim = Simulation(net, DemandMatrix({s: 400.0 for s in "NSEW"}),
+                             seed=9, duration=300.0)
+            sim.run()
+            led = sim.ledger()
+            self.assertEqual(led["spawned"], led["active"] + led["completed"])
+            self.assertGreater(led["completed"], 20, (cols, rows))
+            for tr in sim.trips:
+                self.assertGreaterEqual(tr.route_length, net.block)
+
     def test_determinism(self):
         def run(seed):
             s = Simulation(Network(3, 3), DemandMatrix(), seed=seed,
