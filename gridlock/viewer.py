@@ -81,7 +81,8 @@ PAGE = r"""<!DOCTYPE html>
       <h2>Playback</h2>
       <div class="controls">
         <button id="play">Pause</button>
-        <button id="step">Step</button>
+        <button id="back" title="previous frame (left arrow)">&larr;</button>
+        <button id="step" title="next frame (right arrow)">Step</button>
         <label>Speed <select id="speed">
           <option value="1">1x</option><option value="2">2x</option>
           <option value="4" selected>4x</option><option value="8">8x</option>
@@ -94,6 +95,8 @@ PAGE = r"""<!DOCTYPE html>
       <p style="margin:10px 0 4px">t = <span id="clock">0</span> s &middot;
          <span id="vcount">0</span> vehicles</p>
       <input id="scrub" type="range" min="0" value="0">
+      <p style="margin:6px 0 0;color:var(--dim);font-size:12px">Keys: space play/pause,
+         &larr;/&rarr; step, Shift+&larr;/&rarr; jump 10 frames, +/&minus; speed, Home/End</p>
     </div>
     <div class="card">
       <h2>Run summary</h2>
@@ -203,6 +206,28 @@ playBtn.onclick = () => { playing = !playing; playBtn.textContent = playing ? 'P
 document.getElementById('step').onclick = () => {
   playing = false; playBtn.textContent = 'Play'; frame = (frame + 1) % DATA.frames.length; };
 scrub.oninput = () => { frame = Number(scrub.value); };
+const N = DATA.frames.length;
+function pause() { playing = false; playBtn.textContent = 'Play'; }
+function go(k) { pause(); frame = ((frame + k) % N + N) % N; }
+document.getElementById('back').onclick = () => go(-1);
+const speedSel = document.getElementById('speed');
+function bumpSpeed(dir) {
+  const i = speedSel.selectedIndex + dir;
+  if (i >= 0 && i < speedSel.options.length) speedSel.selectedIndex = i;
+}
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'SELECT' || e.target.tagName === 'INPUT' && e.target.type !== 'range') return;
+  const big = e.shiftKey ? 10 : 1;
+  if (e.key === ' ') { playBtn.onclick(); }
+  else if (e.key === 'ArrowRight') { go(big); }
+  else if (e.key === 'ArrowLeft') { go(-big); }
+  else if (e.key === '+' || e.key === '=') { bumpSpeed(1); }
+  else if (e.key === '-' || e.key === '_') { bumpSpeed(-1); }
+  else if (e.key === 'Home') { pause(); frame = 0; }
+  else if (e.key === 'End') { pause(); frame = N - 1; }
+  else return;
+  e.preventDefault();
+});
 requestAnimationFrame(tick);
 </script>
 </body>

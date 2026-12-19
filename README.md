@@ -361,6 +361,11 @@ python3 -m http.server 8000
 then open <http://localhost:8000/viewer.html>. (Opening the file directly
 also works; it has no external dependencies.)
 
+Controls: Play/Pause, a back (&larr;) and forward (Step) frame button,
+speed 1x-16x, the scrubber, and the heat-overlay mode. Keyboard: space
+plays or pauses, left/right arrows step one frame (Shift for 10), `+`/`-`
+change speed, Home/End jump to the first or last frame.
+
 Legend: car colour = speed (red stopped, green free flow); street colour =
 link density (dark empty, amber, red near jam); the small bars around each
 intersection are the signal heads for the N/S and E/W approaches.

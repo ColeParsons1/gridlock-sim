@@ -38,6 +38,14 @@ class TestMetricsAndViewer(unittest.TestCase):
             self.assertEqual(size, os.path.getsize(path))
             self.assertLess(size, 5 * 1024 * 1024)
 
+    def test_viewer_has_keyboard_and_back_controls(self):
+        sim = Simulation(Network(3, 3), DemandMatrix(), seed=2, duration=60.0)
+        sim.run()
+        html = render_html(sim)
+        self.assertIn('id="back"', html)
+        for key in ("'ArrowLeft'", "'ArrowRight'", "'Home'", "'End'", "' '"):
+            self.assertIn("e.key === " + key, html)
+
     def test_link_csv_matches_frames(self):
         import csv
         from gridlock.metrics import write_link_csv
