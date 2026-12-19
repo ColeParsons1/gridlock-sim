@@ -95,9 +95,11 @@ How it is scored, with the measured values as of 2026-12-18:
   viewer payload — 18 tests, ~3 s.
 - **Scale and speed**: 5x5 grids, thousands of vehicles, 30-minute
   simulated days — the default 20-minute 5x5 run (1,566 vehicles) plays
-  back at **~500 simulated seconds per second** (2,400 ticks in 2.4 s);
-  a saturated 30-minute run (2000 veh/h/side) integrates at **~200
-  sim-seconds/second** (3,600 ticks in 8.8 s).
+  back at **~630 simulated seconds per second** (2,400 ticks in 1.9 s);
+  a saturated 30-minute run (2000 veh/h/side) integrates at **~275
+  sim-seconds/second** (3,600 ticks in 6.5 s, down from 8.3 s before the
+  IDM evaluation was bound to per-run locals, with byte-identical
+  output).
 
 The scoreboard is fully runnable:
 

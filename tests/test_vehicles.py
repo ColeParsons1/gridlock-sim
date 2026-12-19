@@ -25,6 +25,17 @@ class TestIDM(unittest.TestCase):
         self.assertEqual(v.next_link, 2)
         self.assertFalse(v.finished)
 
+    def test_fast_idm_matches_reference_exactly(self):
+        from gridlock.vehicles import make_idm
+        for p in (IDMParams(), IDMParams(T=1.0, a_max=1.5, delta=3)):
+            acc = make_idm(p)
+            for v in (0.0, 0.3, 5.0, 13.9, 16.0):
+                self.assertEqual(acc(v, None, 0.0), idm_acceleration(p, v, None, 0.0))
+                for gap in (-1.0, 0.05, 0.5, 3.0, 25.0, 400.0):
+                    for lead in (0.0, 4.0, 14.0):
+                        self.assertEqual(acc(v, gap, lead),
+                                         idm_acceleration(p, v, gap, lead))
+
 
 if __name__ == "__main__":
     unittest.main()

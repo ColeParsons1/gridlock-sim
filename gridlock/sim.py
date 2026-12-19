@@ -27,7 +27,7 @@ from collections import deque
 import random
 
 from .network import EW_YELLOW, NS_YELLOW
-from .vehicles import IDMParams, Vehicle, idm_acceleration
+from .vehicles import IDMParams, Vehicle, make_idm
 
 SIDES = ("E", "N", "S", "W")
 
@@ -162,6 +162,7 @@ class Simulation:
         self.duration = float(duration)
         self.record_interval = float(record_interval)
         self.params = idm or IDMParams()
+        self._idm = make_idm(self.params)
         self.track_min_gap = bool(track_min_gap)
         self.min_bumper_gap = float("inf")
         self._entry_room = self.params.length + self.params.s0
@@ -288,6 +289,7 @@ class Simulation:
     def step(self):
         dt = self.dt
         params = self.params
+        acc = self._idm
         links = self.network.links
         t = self.t
         length = params.length
@@ -329,11 +331,11 @@ class Simulation:
                 if idx + 1 < len(lst):
                     leader = lst[idx + 1]
                     gap = leader.pos - length - veh.pos
-                    a = idm_acceleration(params, veh.speed, gap, leader.speed)
+                    a = acc(veh.speed, gap, leader.speed)
                 elif veh.next_link is None:
-                    a = idm_acceleration(params, veh.speed, None, 0.0)
+                    a = acc(veh.speed, None, 0.0)
                 elif self._signal_holds(veh):
-                    a = idm_acceleration(params, veh.speed,
+                    a = acc(veh.speed,
                                          stop_line - veh.pos, 0.0)
                 else:
                     # follow the rear car of the receiving link across the
@@ -342,10 +344,10 @@ class Simulation:
                     if ahead:
                         rear_car = ahead[0]
                         gap = stop_line - veh.pos + rear_car.pos - length
-                        a = idm_acceleration(params, veh.speed, gap,
+                        a = acc(veh.speed, gap,
                                              rear_car.speed)
                     else:
-                        a = idm_acceleration(params, veh.speed, None, 0.0)
+                        a = acc(veh.speed, None, 0.0)
                 veh._a = a if a > a_floor else a_floor
 
         # 4. integration + collision guard ----------------------------
@@ -401,7 +403,8 @@ class Simulation:
                 veh.route_idx += 1
                 self.link_departures[lid] += 1
                 min_pos_next[next_link] = veh.pos
-        self.vehicles = [v for v in self.vehicles if not v.finished]
+        self.vehicles = [v for v in self.vehicles
+                         if v.route_idx < len(v.route)]
         if len(self.vehicles) > self.active_peak:
             self.active_peak = len(self.vehicles)
 

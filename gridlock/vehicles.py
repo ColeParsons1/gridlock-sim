@@ -94,6 +94,33 @@ def idm_acceleration(params, v, gap, leader_speed):
                            - (s_star / gap) ** 2)
 
 
+def make_idm(params):
+    """A fast ``acc(v, gap, leader_speed)`` closure for one parameter set.
+
+    It evaluates exactly the same expressions as :func:`idm_acceleration`
+    (``gap=None`` meaning a free road), but with the parameters bound once
+    as locals instead of looked up on every call; the simulation calls it
+    for every vehicle on every tick.
+    """
+    v0 = params.v0
+    T = params.T
+    a_max = params.a_max
+    s0 = params.s0
+    delta = params.delta
+    two_sqrt_ab = 2.0 * math.sqrt(a_max * params.b_comfort)
+
+    def acc(v, gap, leader_speed):
+        if gap is None:
+            return a_max * (1.0 - (v / v0) ** delta)
+        if gap < 0.1:
+            gap = 0.1
+        dyn = v * T + v * (v - leader_speed) / two_sqrt_ab
+        s_star = s0 + (dyn if dyn > 0.0 else 0.0)
+        return a_max * (1.0 - (v / v0) ** delta - (s_star / gap) ** 2)
+
+    return acc
+
+
 def integrate_free_road(params, v0_start, dt, steps):
     """Integrate the free-road IDM for ``steps`` ticks; returns speed list."""
     v = float(v0_start)
