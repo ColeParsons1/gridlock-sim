@@ -65,6 +65,18 @@ class TestCliValidation(unittest.TestCase):
         self.assertIn("signal plan      : N/S green 35 s, E/W green 15 s, "
                       "yellow 4 s, cycle 58 s", out.getvalue())
 
+    def test_csv_option(self):
+        import os
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "l.csv")
+            out = io.StringIO()
+            with redirect_stdout(out):
+                cli.main(["--grid", "3x3", "--minutes", "1", "--record", "10",
+                          "--csv", path, "--out", ""])
+            self.assertTrue(os.path.exists(path))
+        self.assertIn("(168 rows: 7 frames x 24 links)", out.getvalue())
+
     def test_library_rejects_bad_values(self):
         self.assertRaises(ValueError, Network, 3, 3, block=10.0)
         self.assertRaises(ValueError, Simulation, Network(3, 3), dt=0.0)

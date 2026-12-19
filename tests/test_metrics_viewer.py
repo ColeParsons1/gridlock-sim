@@ -38,6 +38,30 @@ class TestMetricsAndViewer(unittest.TestCase):
             self.assertEqual(size, os.path.getsize(path))
             self.assertLess(size, 5 * 1024 * 1024)
 
+    def test_link_csv_matches_frames(self):
+        import csv
+        from gridlock.metrics import write_link_csv
+        net = Network(3, 3)
+        sim = Simulation(net, DemandMatrix(), seed=4, duration=200.0,
+                         record_interval=20.0)
+        sim.run()
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "links.csv")
+            n = write_link_csv(sim, path)
+            with open(path, newline="") as fh:
+                rows = list(csv.DictReader(fh))
+        self.assertEqual(n, len(rows))
+        self.assertEqual(n, len(sim.frames) * len(net.links))
+        last_t = sim.frames[-1][0]
+        last = [r for r in rows if float(r["t"]) == last_t]
+        self.assertEqual(sum(int(r["vehicles"]) for r in last),
+                         len(sim.frames[-1][1]) // 3)
+        for r in rows:
+            if int(r["vehicles"]) == 0:
+                self.assertEqual(r["mean_speed_kmh"], "")
+            else:
+                self.assertTrue(0.0 <= float(r["mean_speed_kmh"]) <= 51.0)
+
 
 if __name__ == "__main__":
     unittest.main()

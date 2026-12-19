@@ -290,6 +290,24 @@ hottest links    :
 ...
 ```
 
+### Link time series as CSV
+
+`--csv PATH` writes, for every recorded frame and every directed link,
+the vehicle count, density and mean speed (empty for an empty link), for
+plotting or analysis elsewhere:
+
+```
+$ python3 -m gridlock --grid 3x3 --minutes 5 --record 10 --csv links.csv --out ''
+...
+wrote links.csv (744 rows: 31 frames x 24 links)
+
+$ grep -v ",0,0.0," links.csv | head -4
+t,link,from,to,vehicles,density_veh_km,mean_speed_kmh
+10.0,0,"0,0","1,0",2,16.67,12.1
+10.0,1,"0,0","0,1",2,16.67,16.0
+10.0,4,"1,0","1,1",1,8.33,28.3
+```
+
 ## Viewing the replay in a browser
 
 The repository ships a `viewer.html` from the 20-minute run above.
@@ -357,8 +375,8 @@ work is hard-problem work on the emergent-flow engine:
   measurable capacity gain, not a demo.
 - Turning-movement-aware signals (protected left phases) and turn lanes,
   multi-lane links with lane changing (MOBIL).
-- Route choice that reacts to congestion (dynamic user equilibrium), and CSV
-  export of link time series after the physics work above.
+- Route choice that reacts to congestion (dynamic user equilibrium),
+  after the physics work above.
 
 ## License
 

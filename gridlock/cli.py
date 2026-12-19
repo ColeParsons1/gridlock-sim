@@ -6,7 +6,8 @@ import time
 
 from .analysis import (format_diagram, format_waves, fundamental_diagram,
                        saturation_flow, shockwave_speeds)
-from .metrics import format_summary, format_windows, summarize, windows
+from .metrics import (format_summary, format_windows, summarize, windows,
+                      write_link_csv)
 from .network import MIN_BLOCK, Network
 from .sim import PROFILES, DemandMatrix, Simulation
 from .viewer import write_viewer
@@ -84,6 +85,9 @@ def build_parser():
     p.add_argument("--waves", action="store_true",
                    help="measure stop and start shockwave speeds at a red "
                         "light for several arrival headways, then exit")
+    p.add_argument("--csv", metavar="PATH",
+                   help="also write per-link vehicles, density and mean speed "
+                        "for every recorded frame as CSV")
     p.add_argument("--out", default="viewer.html",
                    help="replay HTML path (default viewer.html; '' to skip)")
     return p
@@ -184,6 +188,10 @@ def main(argv=None):
     if args.profile != "flat":
         print("\nby 5-minute window (%s demand profile):" % args.profile)
         print(format_windows(windows(sim)))
+    if args.csv:
+        n = write_link_csv(sim, args.csv)
+        print("\nwrote %s (%d rows: %d frames x %d links)"
+              % (args.csv, n, len(sim.frames), len(net.links)))
     if args.out:
         size = write_viewer(sim, args.out)
         print("\nwrote %s (%.0f KB, %d frames)" % (args.out, size / 1024.0,

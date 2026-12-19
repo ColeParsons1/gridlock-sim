@@ -170,6 +170,7 @@ class Simulation:
         n_links = len(network.links)
         self.vehicles = []
         self.frames = []
+        self.link_speeds = []   # per frame: mean speed per link (m/s) or None
         self.link_vehicle_seconds = [0.0] * n_links
         self.link_departures = [0] * n_links
         self.trips = []
@@ -428,15 +429,19 @@ class Simulation:
     def _record_frame(self):
         net = self.network
         counts = [0] * len(net.links)
+        speed_sum = [0.0] * len(net.links)
         positions = []
         for veh in self.vehicles:
             counts[veh.link] += 1
+            speed_sum[veh.link] += veh.speed
             x, y = self.vehicle_xy(veh)
             positions.extend((int(round(x)), int(round(y)),
                               int(round(veh.speed))))
         phases = "".join(PHASE_CODES[n.signal.phase(self.t)]
                          for n in net.nodes)
         self.frames.append((round(self.t, 1), positions, counts, phases))
+        self.link_speeds.append([round(s / c, 2) if c else None
+                                 for s, c in zip(speed_sum, counts)])
 
     # ------------------------------------------------------------------
     # running

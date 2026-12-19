@@ -79,6 +79,33 @@ def format_windows(rows):
     return "\n".join(lines)
 
 
+def write_link_csv(sim, path):
+    """Write the per-link time series of every recorded frame as CSV.
+
+    Columns: ``t`` (s), ``link``, ``from``/``to`` grid coordinates as
+    ``i,j``, ``vehicles``, ``density_veh_km`` and ``mean_speed_kmh``
+    (empty when the link is empty).  Returns the number of data rows.
+    """
+    import csv
+    net = sim.network
+    rows = 0
+    with open(path, "w", newline="") as fh:
+        out = csv.writer(fh)
+        out.writerow(["t", "link", "from", "to", "vehicles",
+                      "density_veh_km", "mean_speed_kmh"])
+        for (t, _, counts, _), speeds in zip(sim.frames, sim.link_speeds):
+            for link in net.links:
+                c = counts[link.lid]
+                v = speeds[link.lid]
+                out.writerow([t, link.lid,
+                              "%d,%d" % (link.from_node.i, link.from_node.j),
+                              "%d,%d" % (link.to_node.i, link.to_node.j), c,
+                              round(c / (link.length / 1000.0), 2),
+                              "" if v is None else round(v * 3.6, 1)])
+                rows += 1
+    return rows
+
+
 def summarize(sim):
     """Headline metrics for a run as a plain dict (JSON-serializable)."""
     trips = sim.trips
