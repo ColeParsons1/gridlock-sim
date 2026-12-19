@@ -5,7 +5,7 @@ import sys
 import time
 
 from .metrics import format_summary, summarize
-from .network import Network
+from .network import MIN_BLOCK, Network
 from .sim import DemandMatrix, Simulation
 from .viewer import write_viewer
 
@@ -47,8 +47,30 @@ def build_parser():
     return p
 
 
+def validate(parser, args):
+    """Reject values the simulator cannot run with a clear usage error."""
+    checks = [
+        (args.minutes > 0, "--minutes must be positive"),
+        (args.demand >= 0, "--demand must be zero or more veh/h"),
+        (args.block >= MIN_BLOCK,
+         "--block must be at least %g m (room for a queue of cars)" % MIN_BLOCK),
+        (args.green > 0 and args.yellow > 0,
+         "--green and --yellow must be positive seconds"),
+        (0.05 <= args.dt <= 1.0,
+         "--dt must be between 0.05 and 1.0 s (IDM integration step)"),
+        (args.record >= args.dt,
+         "--record must be at least one tick (--dt %g s)" % args.dt),
+        (args.offset >= 0, "--offset must be zero or more seconds"),
+    ]
+    for ok, message in checks:
+        if not ok:
+            parser.error(message)
+
+
 def main(argv=None):
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    validate(parser, args)
     cols, rows = args.grid
     net = Network(cols, rows, block=args.block, ns_green=args.green,
                   ns_yellow=args.yellow, ew_green=args.green,

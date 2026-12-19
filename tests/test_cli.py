@@ -1,0 +1,46 @@
+import io
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+
+from gridlock import cli
+from gridlock.network import Network
+from gridlock.sim import Simulation
+
+
+class TestCliValidation(unittest.TestCase):
+    def assert_usage_error(self, argv, fragment):
+        err = io.StringIO()
+        with redirect_stderr(err), self.assertRaises(SystemExit) as cm:
+            cli.main(argv + ["--out", ""])
+        self.assertEqual(cm.exception.code, 2, argv)
+        self.assertIn(fragment, err.getvalue())
+
+    def test_rejects_unrunnable_values(self):
+        self.assert_usage_error(["--minutes", "0"], "--minutes must be positive")
+        self.assert_usage_error(["--minutes", "-3"], "--minutes must be positive")
+        self.assert_usage_error(["--demand", "-5"], "--demand must be")
+        self.assert_usage_error(["--block", "5"], "--block must be at least")
+        self.assert_usage_error(["--green", "0"], "--green and --yellow")
+        self.assert_usage_error(["--yellow", "-1"], "--green and --yellow")
+        self.assert_usage_error(["--dt", "0"], "--dt must be between")
+        self.assert_usage_error(["--dt", "2"], "--dt must be between")
+        self.assert_usage_error(["--record", "0"], "--record must be at least")
+        self.assert_usage_error(["--offset", "-2"], "--offset must be")
+        self.assert_usage_error(["--grid", "1x5"], "at least 2x2")
+        self.assert_usage_error(["--grid", "five"], "grid must look like 5x5")
+
+    def test_short_run_prints_summary(self):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = cli.main(["--grid", "3x3", "--minutes", "2", "--out", ""])
+        self.assertEqual(code, 0)
+        self.assertIn("throughput", out.getvalue())
+
+    def test_library_rejects_bad_values(self):
+        self.assertRaises(ValueError, Network, 3, 3, block=10.0)
+        self.assertRaises(ValueError, Simulation, Network(3, 3), dt=0.0)
+        self.assertRaises(ValueError, Simulation, Network(3, 3), duration=-1)
+
+
+if __name__ == "__main__":
+    unittest.main()

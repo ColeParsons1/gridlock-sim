@@ -97,6 +97,8 @@ class Simulation:
     def __init__(self, network, demand=None, seed=1, dt=0.5,
                  duration=1800.0, record_interval=4.0, idm=None,
                  track_min_gap=False):
+        if dt <= 0 or duration <= 0 or record_interval <= 0:
+            raise ValueError("dt, duration and record_interval must be positive")
         self.network = network
         self.demand = demand
         self.dt = float(dt)

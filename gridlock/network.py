@@ -24,6 +24,10 @@ EW_YELLOW = "ew_yellow"
 
 PHASE_ORDER = (NS_GREEN, NS_YELLOW, EW_GREEN, EW_YELLOW)
 
+# Shortest block that still holds a short queue of 5 m cars with 2 m gaps;
+# below this a link cannot even fit the entry spacing plus a stop line.
+MIN_BLOCK = 30.0
+
 # Fixed link-creation order (E, W, S, N) keeps BFS routes deterministic.
 _DIRECTIONS = ((1, 0, "ew", "W"), (-1, 0, "ew", "E"), (0, 1, "ns", "N"), (0, -1, "ns", "S"))
 
@@ -109,6 +113,8 @@ class Network:
                  offset_step=0.0):
         if cols < 2 or rows < 2:
             raise ValueError("grid needs at least 2x2 intersections")
+        if block < MIN_BLOCK:
+            raise ValueError("block must be at least %g m" % MIN_BLOCK)
         self.cols = cols
         self.rows = rows
         self.block = float(block)
